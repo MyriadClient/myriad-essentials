@@ -3,6 +3,12 @@
 Myriad Essentials is versioned on its own, apart from [Myriad](https://github.com/MyriadClient/myriad-core) core. Each
 release says which core it needs (`myriad_version` in `gradle.properties`, the `depends` in `fabric.mod.json`).
 
+## 2.9.0
+
+Needs Myriad 2.16.0, for Minecraft 26.3.
+
+- **Built on Myriad 2.16.0**, with its Gradle plugin.
+
 ## 2.8.3
 
 Needs Myriad 2.6.0, for Minecraft 26.3. Nothing in the game changes.
