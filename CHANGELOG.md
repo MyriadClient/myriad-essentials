@@ -3,6 +3,38 @@
 Myriad Essentials is versioned on its own, apart from [Myriad](https://github.com/MyriadClient/myriad-core) core. Each
 release says which core it needs (`myriad_version` in `gradle.properties`, the `depends` in `fabric.mod.json`).
 
+## 2.10.0
+
+Needs Myriad 2.17.0, for Minecraft 26.3.
+
+- **Auto Tool: Prefer** Speed, Silk Touch or Fortune, for blocks either enchantment works on. Silk Touch keeps the
+  block itself (ores, ender chests, glass), Fortune gets more from ores. Packet Mine picks the same tool.
+- **Auto Portal: Left Click.** Trigger is now Right Click, Left Click or Enable (a saved Click is Right Click). With
+  Left Click, hit a block while holding obsidian and the portal stands on it; the hit breaks nothing. Air Place is now
+  on by default and Corners off, as building rarely worked without air placement (if you changed either, yours is kept).
+- **Nametags, more to set:**
+  - Font: the theme's or Minecraft's. Background: a box, a text shadow, or nothing. Distance Scaling can be turned off,
+    so tags keep one size however far away.
+  - Durability: off, the percentage, or a bar under each piece.
+  - More compact gear: tighter enchantment lines, short names (Pro, Unb, BP for Blast Protection), and columns as wide
+    as their labels, so nothing overlaps in Minecraft's font.
+  - Group (was Group Items, carried over) gives one tag to things together: items by kind, mobs by type, pearls by
+    thrower.
+  - Item Icons, and Item Age beside Despawn Timer: exact for items you saw dropped, at least (≥) or at most (≤) for
+    ones that were there before you.
+  - Servers that hide enchantments send Protection I alone for any enchanted item (2b2t does); that placeholder now
+    shows as no enchantments.
+- **Extra Tab: pages.** Rows is respected: players past the columns that fit go on more pages, turned by scrolling
+  while you hold Tab, and the last line says which page you're on. Players (now 1000 by default) counts over all pages.
+  The list keeps clear of the hotbar, health and armour, and with Themed Screens off it uses Minecraft's font and slot
+  shading.
+- **Freecam:** always first person (your camera view comes back after), you keep sneaking if you were, and it turns off on a
+  dimension change or respawn. Off When Hurt turns it off when you take damage. Rotate faces what the crosshair
+  targets, from your real eyes.
+- **Recast:** a held glide now ends before a chunk the anti-cheat doesn't count yet, instead of being set back there,
+  and `Recast.holdRoom()` tells a HOP hook how many ticks of travel are left. A hook's late glide start now survives the
+  landing, and with No Durability the elytra goes back on before it.
+
 ## 2.9.0
 
 Needs Myriad 2.16.0, for Minecraft 26.3.
