@@ -356,6 +356,13 @@ public class Recast extends GlideMode {
 	private int sinceStart;
 	private static final int RESTART_TICKS = 8;
 	/**
+	 * Ticks ahead a held stop is let go of before a chunk the anti-cheat doesn't count yet (see {@link #holdRoom}): before
+	 * this tick's move takes you into one (it judges a move from where the one before left you).
+	 */
+	private static final int HOLD_ROOM_TICKS = 1;
+	/** How far ahead {@link #holdRoom} looks, ticks. */
+	private static final int HOLD_ROOM_MAX = 40;
+	/**
 	 * A late start is being sent this tick (see {@link Hop#lateStart}): the glide it begins lands at once, and is held
 	 * through that landing (see {@link #onStartSent}).
 	 */
@@ -740,6 +747,21 @@ public class Recast extends GlideMode {
 		// the server's glide of a tick says it glides and then that it stopped a tick apart, and a start between the two
 		// would be a second start to Grim.
 		boolean answered = !late && AntiCheat.inEffect().simulatesGlide() || Myriad.elytra().glideHold().stoppedSinceStart(this);
+		// While the stop is held, the anti-cheat counts no chunk that comes meanwhile (see GlideHold.chunkKnown), and
+		// sets you back standing in one. A hold about to carry you into one ends first: in the air with a start, as if
+		// exposed, where one may go now; otherwise it's let go and the glide with it, and you land, or fall the rest of
+		// the hop, as the server has it, taking off again as usual from there. Not on a tick whose start lets it go anyway.
+		boolean startsNow = cleared && answered && !ground && airTicks >= 2 && !jumpedLastTick && (exposed || settled && startDue);
+		if (!startsNow && holdRoom() < HOLD_ROOM_TICKS) {
+			if (!ground && !late && cleared && answered && airTicks >= 2 && !jumpedLastTick) {
+				exposed = true;
+			} else {
+				Myriad.elytra().glideHold().release(this);
+				holdGlide = false;
+				mc.player.stopFallFlying();
+				return;
+			}
+		}
 		if (late && exposed && !ground) {
 			// Grim already has the glide stopped, and a start this far through a hop is set back (2b2t, live): the rest of
 			// the hop goes as the fall it expects, and the next landing starts again as usual.
@@ -1864,6 +1886,20 @@ public class Recast extends GlideMode {
 	/** Whether the bounce is on its way to a stop. */
 	public boolean stopping() {
 		return state == State.BRAKING;
+	}
+
+	/**
+	 * Ticks of travel at your speed before a held glide stop would carry you into a chunk the anti-cheat doesn't count
+	 * yet (see GlideHold.chunkKnown): a hop that keeps the stop held longer has it let go first, and the glide with it.
+	 * {@link Integer#MAX_VALUE} with nothing held, or more than 40 ticks of room.
+	 */
+	public int holdRoom() {
+		if (mc.player == null || !Myriad.elytra().glideHold().clearHeld(this)) return Integer.MAX_VALUE;
+		Vec3 p = mc.player.position(), v = mc.player.getDeltaMovement();
+		for (int t = 1; t <= HOLD_ROOM_MAX; t++) {
+			if (!Myriad.elytra().glideHold().chunkKnown(p.x + v.x * t, p.z + v.z * t)) return t - 1;
+		}
+		return Integer.MAX_VALUE;
 	}
 
 	/** Whether there's road to go faster into: loaded well past what a stop needs, and arriving about as fast as you're going. */
