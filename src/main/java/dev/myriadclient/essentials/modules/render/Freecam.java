@@ -12,28 +12,43 @@ import dev.myriadclient.api.module.Module;
 import dev.myriadclient.api.module.Tags;
 import dev.myriadclient.api.setting.BoolSetting;
 import dev.myriadclient.api.setting.DoubleSetting;
+import dev.myriadclient.api.util.MathUtil;
+import net.minecraft.client.CameraType;
 import net.minecraft.client.Options;
 import net.minecraft.client.player.KeyboardInput;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Locale;
 
 /**
- * Fly the camera around while your player stays put. Movement keys move the camera, Space/Shift go up/down.
+ * Fly the camera around while your player stays put. Movement keys move the camera, Space/Shift go up/down. The view
+ * stays first person (third person pushed it back from the camera), a player who was sneaking keeps sneaking, and it
+ * turns off on death, a dimension change or a respawn (optionally when you're hurt). With Interaction, the crosshair
+ * targets from the camera; with Rotate, your player turns to face what it targets.
  */
 public class Freecam extends Module {
 	private final DoubleSetting speed = sgGeneral.decimal("Speed").description("Blocks per tick.").defaultValue(1.0).range(0.1, 10).decimals(1).build();
 	private final DoubleSetting verticalSpeed = sgGeneral.decimal("Vertical Speed").description("Blocks per tick going up and down.").defaultValue(1.0).range(0.1, 10).decimals(1).build();
 	private final BoolSetting scrollSpeed = sgGeneral.bool("Scroll Speed").description("Scroll to change speed while flying.").defaultValue(true).build();
-	private final BoolSetting interaction = sgGeneral.bool("Interaction").description("Break, place and target from the camera's position.").defaultValue(true).build();
-	private final BoolSetting rotate = sgGeneral.bool("Rotate").description("Turn your real player to face where the camera looks.").build();
+	private final BoolSetting interaction = sgGeneral.bool("Interaction").description("Break, place and target from the camera's position. The "
+		+ "server still judges reach from your player: what's out of its reach is refused (and flagged on 2b2t).").defaultValue(true).build();
+	private final BoolSetting rotate = sgGeneral.bool("Rotate").description("Turn your real player to face what the crosshair targets (where the "
+		+ "camera looks, when it targets nothing), so its clicks look right to the server.").build();
+	private final BoolSetting offWhenHurt = sgGeneral.bool("Off When Hurt").description("Turn off, and say so, when you take damage.").build();
 
 	private Vec3 position, lastPosition;
 	private float yaw, pitch;
 	private boolean savedCulling;
+	/** The view to go back to, whether the player was sneaking, and the world and player it started in. */
+	private @Nullable CameraType savedView;
+	private boolean sneaking;
+	private @Nullable Object startLevel, startPlayer;
+	private float lastHealth;
 
 	public Freecam() {
 		super(Tags.RENDER, "Freecam", "Detaches the camera so you can fly it around.");
@@ -50,6 +65,13 @@ public class Freecam extends Module {
 		position = lastPosition = mc.gameRenderer.mainCamera().position();
 		yaw = mc.player.getYRot();
 		pitch = mc.player.getXRot();
+		// Third person pushes the view back from where the camera is: first person while flying, put back after.
+		savedView = mc.options.getCameraType();
+		mc.options.setCameraType(CameraType.FIRST_PERSON);
+		sneaking = mc.player.isShiftKeyDown();
+		startLevel = mc.level;
+		startPlayer = mc.player;
+		lastHealth = mc.player.getHealth() + mc.player.getAbsorptionAmount();
 		mc.player.input = new CameraInput(mc.options);
 		// Occlusion culling is computed from the player's chunk; turn it off so terrain around the camera shows.
 		savedCulling = mc.smartCull;
@@ -60,6 +82,9 @@ public class Freecam extends Module {
 	@Override
 	protected void onDisable() {
 		if (mc.player != null) mc.player.input = new KeyboardInput(mc.options);
+		if (savedView != null) mc.options.setCameraType(savedView);
+		savedView = null;
+		startLevel = startPlayer = null;
 		mc.smartCull = savedCulling;
 		if (mc.levelRenderer != null) mc.levelRenderer.sectionOcclusionGraph().invalidate();
 		position = lastPosition = null;
@@ -72,23 +97,44 @@ public class Freecam extends Module {
 
 	@Subscribe
 	private void onTick(TickEvent.Pre e) {
-		if (!inGame() || mc.player.isDeadOrDying()) {
+		// A new world (a dimension change, a respawn): the camera's place means nothing there.
+		if (!inGame() || mc.player.isDeadOrDying() || mc.level != startLevel || mc.player != startPlayer) {
 			disable();
 			return;
 		}
+		float hp = mc.player.getHealth() + mc.player.getAbsorptionAmount();
+		if (offWhenHurt.get() && hp < lastHealth - 0.01f) {
+			warn("Turned off: you took damage.");
+			disable();
+			return;
+		}
+		lastHealth = hp;
+		if (!mc.options.getCameraType().isFirstPerson()) mc.options.setCameraType(CameraType.FIRST_PERSON);
 		if (!(mc.player.input instanceof CameraInput)) mc.player.input = new CameraInput(mc.options);
 		if (rotate.get()) {
-			mc.player.setYRot(yaw);
-			mc.player.setXRot(pitch);
+			float[] look = playerLook();
+			mc.player.setYRot(look[0]);
+			mc.player.setXRot(look[1]);
 		}
 	}
 
 	@Subscribe
 	private void onMovement(MovementPacketsEvent e) {
 		if (rotate.get()) {
-			e.yaw = yaw;
-			e.pitch = pitch;
+			float[] look = playerLook();
+			e.yaw = look[0];
+			e.pitch = look[1];
 		}
+	}
+
+	/**
+	 * Where Rotate turns your player: at what the crosshair targets, from your player's own eyes (the server checks a
+	 * click against those); where the camera looks when it targets nothing.
+	 */
+	private float[] playerLook() {
+		HitResult hit = mc.hitResult;
+		if (interaction.get() && hit != null && hit.getType() != HitResult.Type.MISS) return MathUtil.anglesTo(mc.player.getEyePosition(), hit.getLocation());
+		return new float[]{yaw, pitch};
 	}
 
 	@Subscribe
@@ -158,7 +204,8 @@ public class Freecam extends Module {
 
 		@Override
 		public void tick() {
-			keyPresses = Input.EMPTY;
+			// Still sneaking if you were: standing up would show your name through walls, or slide you off an edge.
+			keyPresses = sneaking ? new Input(false, false, false, false, false, true, false) : Input.EMPTY;
 			moveVector = Vec2.ZERO;
 			if (position == null) return;
 			float forward = axis(options.keyUp.isDown(), options.keyDown.isDown());
