@@ -50,13 +50,14 @@ public class AutoPortal extends Module {
 	private final EnumSetting<Trigger> trigger = sgGeneral.oneOf("Trigger", Trigger.RIGHT_CLICK).description("Right Click: right-click the "
 		+ "top of a block with obsidian. Left Click: hit a block with obsidian, and the portal stands on it (no block placed by the click). "
 		+ "Enable: turning the module on builds one where you look (or on the ground in front of you) and turns it off again, for a tap bind.").build();
-	private final BoolSetting corners = sgGeneral.bool("Corners").description("Place the frame's four corners too. Without air placement "
-		+ "the sides have nothing else to be placed against.").defaultValue(true).build();
+	private final BoolSetting corners = sgGeneral.bool("Corners").description("Place the frame's four corners too: needed with Air Place "
+		+ "off, as the sides have nothing else to be placed against.").build();
 	private final EnumSetting<RotateMode> rotate = sgGeneral.oneOf("Rotate", RotateMode.AUTO).description("Look at each block's face to place "
 		+ "it, and only click faces you can see, as servers that check where you look want (current Grim). Off, any face in reach is "
 		+ "clicked without turning (the look still turns for blocks that face a way): much faster. Auto: on only where the server checks "
 		+ "(off on 2b2t).").build();
-	private final PlacementSettings placing = new PlacementSettings(sgGeneral);
+	// Air Place on by default: without it the frame's sides need the corners to stand against, and building fails far more.
+	private final PlacementSettings placing = new PlacementSettings(sgGeneral, true);
 	private final BoolSetting light = sgGeneral.bool("Light").description("Light the portal with flint and steel (or a fire charge) once the "
 		+ "frame is up.").defaultValue(true).build();
 
