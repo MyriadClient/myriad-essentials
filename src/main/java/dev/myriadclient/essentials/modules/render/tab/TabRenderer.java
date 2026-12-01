@@ -6,6 +6,7 @@ import dev.myriadclient.api.render.PlayerHeads;
 import dev.myriadclient.api.ui.draw.Canvas;
 import dev.myriadclient.api.util.TickCached;
 import dev.myriadclient.essentials.modules.render.ExtraTab;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.scores.Objective;
@@ -77,12 +78,19 @@ public final class TabRenderer {
 			if (r.bars != 0 || r.pingColor != 0 && r.ping == null) drawBars(c, r, m.rowHeight);
 		}
 		drawHeads(c, m);
+		// Minecraft's font goes through vanilla's text, over what the canvas drew.
+		if (m.minecraftFont) c.flush();
 		for (TabModel.Row r : m.rows) {
 			drawText(c, m, r.name, r.nameX, r.textY);
 			if (r.score != null) drawText(c, m, r.score, r.scoreX, r.textY);
-			if (r.ping != null) c.text(m.font, m.fontSize, r.ping, r.pingX, r.textY, r.pingColor);
+			if (r.ping != null) text(c, m, r.ping, r.pingX, r.textY, r.pingColor);
 		}
 		for (TabModel.Line l : m.lines) drawText(c, m, l.text, l.x, l.y);
+	}
+
+	private static void text(Canvas c, TabModel m, String text, float x, float y, int color) {
+		if (m.minecraftFont) c.drawContext().text(Minecraft.getInstance().font, Component.literal(text), Math.round(x), Math.round(y), color, true);
+		else c.text(m.font, m.fontSize, text, x, y, color);
 	}
 
 	private static void drawBars(Canvas c, TabModel.Row r, float rowH) {
@@ -106,6 +114,6 @@ public final class TabRenderer {
 	}
 
 	private static void drawText(Canvas c, TabModel m, TabModel.Text text, float x, float y) {
-		for (int i = 0; i < text.parts.length; i++) c.text(m.font, m.fontSize, text.parts[i], x + text.offsets[i], y, text.colors[i]);
+		for (int i = 0; i < text.parts.length; i++) text(c, m, text.parts[i], x + text.offsets[i], y, text.colors[i]);
 	}
 }

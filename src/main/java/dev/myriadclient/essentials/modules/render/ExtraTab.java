@@ -3,6 +3,8 @@ package dev.myriadclient.essentials.modules.render;
 import dev.myriadclient.api.Myriad;
 import dev.myriadclient.api.event.Subscribe;
 import dev.myriadclient.api.event.events.GameReadyEvent;
+import dev.myriadclient.api.event.events.MouseScrollEvent;
+import dev.myriadclient.api.event.events.TickEvent;
 import dev.myriadclient.api.module.Module;
 import dev.myriadclient.api.module.Modules;
 import dev.myriadclient.api.module.Tags;
@@ -21,8 +23,9 @@ import net.minecraft.world.scores.Scoreboard;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The player list (Tab), drawn in Myriad's own look in place of Minecraft's: more players than its 80, as many rows a
- * column as you like, what each row shows up to you, friends, enemies and you picked out and optionally listed first.
+ * The player list (Tab), drawn in place of Minecraft's: more players than its 80 over pages (scroll while holding Tab),
+ * as many rows a column as you like, what each row shows up to you, friends, enemies and you picked out and optionally
+ * listed first; clear of the hotbar. In the theme's look, or Minecraft's with Themed Screens off.
  * Drawn by TabRenderer, in place of Minecraft's list by PlayerTabOverlayMixin.
  */
 public class ExtraTab extends Module {
@@ -40,10 +43,11 @@ public class ExtraTab extends Module {
 	}
 
 	private final SettingGroup sgList = settings.group("List");
-	public final IntSetting players = sgList.integer("Players").description("The most players listed (Minecraft lists 80).")
-		.defaultValue(200).range(20, 1000).build();
-	public final IntSetting rows = sgList.integer("Rows").description("Players a column, before another column starts (Minecraft's: 20). More are fitted in when the columns run out of room.")
-		.defaultValue(20).range(10, 60).build();
+	public final IntSetting players = sgList.integer("Players").description("The most players listed, over all pages (Minecraft lists 80).")
+		.defaultValue(1000).range(20, 1000).build();
+	public final IntSetting rows = sgList.integer("Rows").description("Players a column, before another column starts (Minecraft's: 20; fewer where "
+		+ "the screen's too short). Past the columns that fit, the rest go on more pages: scroll while holding Tab.")
+		.defaultValue(20).range(5, 60).build();
 	public final EnumSetting<Sort> sort = sgList.oneOf("Sort", Sort.SERVER).description("Server: the order Minecraft lists them in. Friends First: you, friends and enemies at the top.").build();
 	public final BoolSetting heads = sgList.bool("Heads").description("Each player's face (where the server has real skins).").defaultValue(true).build();
 	public final EnumSetting<Ping> ping = sgList.oneOf("Ping", Ping.NUMBER).description("Off, bars, or in milliseconds, coloured as the bars step.").build();
@@ -61,6 +65,8 @@ public class ExtraTab extends Module {
 
 	private final TabRenderer renderer = new TabRenderer(this);
 	private boolean layerAdded;
+	/** The page shown (from 0), and how many there were last time the list was laid out. */
+	private int page, pages = 1;
 
 	public ExtraTab() {
 		super(Tags.RENDER, "Extra Tab", "Draws the player list in Myriad's look: more players and rows, your pick of what's shown, friends, enemies and you picked out.");
@@ -70,6 +76,29 @@ public class ExtraTab extends Module {
 	@Override
 	protected void onDisable() {
 		renderer.close();
+		page = 0;
+	}
+
+	public int page() {
+		return page;
+	}
+
+	public void pages(int pages) {
+		this.pages = pages;
+		if (page >= pages) page = pages - 1;
+	}
+
+	/** Scrolling while the list is held open turns its pages (not the hotbar); it opens on the first again. */
+	@Subscribe
+	private void onScroll(MouseScrollEvent e) {
+		if (!inGame() || mc.gui.screen() != null || !mc.options.keyPlayerList.isDown() || pages <= 1) return;
+		page = Math.clamp(page + (e.vertical() < 0 ? 1 : -1), 0, pages - 1);
+		e.cancel();
+	}
+
+	@Subscribe
+	private void onTick(TickEvent.Post e) {
+		if (!mc.options.keyPlayerList.isDown()) page = 0;
 	}
 
 	/** The module while it's on, else null. */
