@@ -3,7 +3,9 @@ package dev.myriadclient.essentials.modules.movement.elytra;
 import dev.myriadclient.api.Myriad;
 import dev.myriadclient.api.build.Target;
 import dev.myriadclient.api.elytra.ChestSwap;
+import dev.myriadclient.api.event.Subscribe;
 import dev.myriadclient.api.event.events.InputEvent;
+import dev.myriadclient.api.event.events.PacketEvent;
 import dev.myriadclient.api.hook.Hook;
 import dev.myriadclient.api.integration.Baritone;
 import dev.myriadclient.api.job.Job;
@@ -25,6 +27,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffects;
@@ -353,6 +356,11 @@ public class Recast extends GlideMode {
 	private int sinceStart;
 	private static final int RESTART_TICKS = 8;
 	/**
+	 * A late start is being sent this tick (see {@link Hop#lateStart}): the glide it begins lands at once, and is held
+	 * through that landing (see {@link #onStartSent}).
+	 */
+	private boolean lateStarting;
+	/**
 	 * Ticks since the server's glide last (re)started, counted until the server says it stopped, landings
 	 * included: it can miss one (the landing and the next hop's packets handled in the same server tick, with jitter or
 	 * low TPS) and glide on through the next hop. The chestplate ends it at {@link #LONG_GLIDE}, room for jitter and lag
@@ -675,6 +683,7 @@ public class Recast extends GlideMode {
 
 	/** One tick of the bounce itself. */
 	private void bounce() {
+		lateStarting = false;
 		sampleRoad();
 		Myriad.elytra().glideHold().arm(this);
 		// Vanilla waits 10 ticks between held jumps; jump the tick you touch down.
@@ -712,7 +721,8 @@ public class Recast extends GlideMode {
 		// most, with nothing swapped, so eating needn't stop it.
 		boolean late = hop.lateStart();
 		chestMode = !late && chestSwaps() && Myriad.elytra().chestSwap().ready() && !eating;
-		if (eating && !late && !mc.player.isUsingItem() && !Myriad.elytra().chestSwap().elytraWorn()) Myriad.elytra().chestSwap().restoreElytra();
+		// A late start opens the elytra worn, so it goes back on first when the hops before had the chestplate on.
+		if ((eating || late && chestSwaps()) && !mc.player.isUsingItem() && !Myriad.elytra().chestSwap().elytraWorn()) Myriad.elytra().chestSwap().restoreElytra();
 		boolean mayGlide = late || !eating || Myriad.elytra().chestSwap().elytraWorn();
 		if (chestSwaps() && !late) noDur.chestplateAtHand(false);
 		boolean cleared = Myriad.elytra().glideHold().cleared(this);
@@ -753,7 +763,10 @@ public class Recast extends GlideMode {
 					mc.player.stopFallFlying();
 				}
 			}
-			if (mayGlide) startGliding();
+			if (mayGlide) {
+				startGliding();
+				lateStarting = late;
+			}
 		} else if (!gliding && !ground && !cleared && mayGlide && (!late || landsThisTick(hop.pitch()))) {
 			// Take off the same way, after the first jump or off a ledge. With the chestplate on through each hop, as a
 			// restart: the elytra on, the start and the chestplate back on in one tick, the client (and Grim) gliding on
@@ -769,8 +782,22 @@ public class Recast extends GlideMode {
 				sinceStart = 0;
 			}
 			startGliding();
+			lateStarting = late;
 		} else {
 			cutLongGlide(gliding, cleared);
+		}
+	}
+
+	/**
+	 * A late start went out (on the last tick in the air): the server glides from it to the landing, a tick at most, and
+	 * its stop comes after. Until then the glide is held, so touching down doesn't end it on the client: the hold then
+	 * keeps it up through the next hop, as for any landing.
+	 */
+	@Subscribe(packets = ServerboundPlayerCommandPacket.class)
+	private void onStartSent(PacketEvent.Send e) {
+		if (lateStarting && ((ServerboundPlayerCommandPacket) e.packet()).getAction() == ServerboundPlayerCommandPacket.Action.START_FALL_FLYING) {
+			holdGlide = true;
+			lateStarting = false;
 		}
 	}
 
