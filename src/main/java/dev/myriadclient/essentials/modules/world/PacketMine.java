@@ -215,7 +215,7 @@ public class PacketMine extends Module {
 		// The block stays on screen until the server says it's gone: a refused finish never shows it gone.
 		// The tool is Auto Tool's to pick: with it off, blocks are mined with what you hold.
 		return breaking.options().withRotate(rotate.get()).withSwing(false).withRange(Reach.blockRange()).withWaitForServer(true)
-			.withAutoTool(Modules.isActive(AutoTool.class));
+			.withAutoTool(Modules.isActive(AutoTool.class)).withPreferredEnchantment(AutoTool.preferredEnchantment());
 	}
 
 	@Subscribe(inGame = true)
