@@ -61,7 +61,7 @@ public final class PortalTest extends Command {
 		}
 		AutoPortal pb = Modules.get(AutoPortal.class);
 		if (pb.isEnabled()) pb.disable();
-		((Setting<AutoPortal.Trigger>) pb.settings.get("trigger").orElseThrow()).set(tap ? AutoPortal.Trigger.ENABLE : AutoPortal.Trigger.CLICK);
+		((Setting<AutoPortal.Trigger>) pb.settings.get("trigger").orElseThrow()).set(tap ? AutoPortal.Trigger.ENABLE : AutoPortal.Trigger.RIGHT_CLICK);
 		set(pb, "rotate", strict);
 		set(pb, "air_place", !strict);
 		set(pb, "corners", strict);

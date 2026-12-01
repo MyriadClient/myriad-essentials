@@ -6,6 +6,7 @@ import dev.myriadclient.api.build.Build;
 import dev.myriadclient.api.build.Target;
 import dev.myriadclient.api.event.Priority;
 import dev.myriadclient.api.event.Subscribe;
+import dev.myriadclient.api.event.events.BlockBreakEvent;
 import dev.myriadclient.api.event.events.InteractEvent;
 import dev.myriadclient.api.event.events.RenderEvent;
 import dev.myriadclient.api.event.events.TickEvent;
@@ -22,6 +23,7 @@ import dev.myriadclient.api.setting.SavedSettings;
 import dev.myriadclient.api.setting.SettingGroup;
 import dev.myriadclient.essentials.util.RotateMode;
 import dev.myriadclient.essentials.util.BuildPlanRenderer;
+import com.google.gson.JsonPrimitive;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
@@ -38,15 +40,16 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 /**
- * Right-click the top of a block with obsidian and a Nether portal is built standing on it, across your view, then lit.
+ * Right-click the top of a block with obsidian (or, with Trigger on Left Click, hit any block with it) and a Nether portal
+ * is built standing on it, across your view, then lit.
  * With Trigger on Enable, turning the module on builds one where you look (or on the ground two blocks ahead) and turns
  * the module off again once it's lit, for a tap bind.
  * The frame is the smallest that lights (2 wide, 3 tall inside); anything in the way inside is broken first.
  */
 public class AutoPortal extends Module {
-	private final EnumSetting<Trigger> trigger = sgGeneral.oneOf("Trigger", Trigger.CLICK).description("Click: right-click the top of a "
-		+ "block with obsidian. Enable: turning the module on builds one where you look (or on the ground in front of you) and turns it off "
-		+ "again, for a tap bind.").build();
+	private final EnumSetting<Trigger> trigger = sgGeneral.oneOf("Trigger", Trigger.RIGHT_CLICK).description("Right Click: right-click the "
+		+ "top of a block with obsidian. Left Click: hit a block with obsidian, and the portal stands on it (no block placed by the click). "
+		+ "Enable: turning the module on builds one where you look (or on the ground in front of you) and turns it off again, for a tap bind.").build();
 	private final BoolSetting corners = sgGeneral.bool("Corners").description("Place the frame's four corners too. Without air placement "
 		+ "the sides have nothing else to be placed against.").defaultValue(true).build();
 	private final EnumSetting<RotateMode> rotate = sgGeneral.oneOf("Rotate", RotateMode.AUTO).description("Look at each block's face to place "
@@ -82,22 +85,26 @@ public class AutoPortal extends Module {
 	private int oneShotTicks;
 
 	public enum Trigger {
-		CLICK, ENABLE
+		RIGHT_CLICK, LEFT_CLICK, ENABLE
 	}
 
-	/** 2: the plan's box options became one look for both render modes (the Render window). */
+	/** A left click built a portal: no other until the button is let go. */
+	private boolean leftHeld;
+
+	/** 2: the plan's box options became one look for both render modes (the Render window). 3: Click became Right Click. */
 	@Override
 	public int settingsVersion() {
-		return 2;
+		return 3;
 	}
 
 	@Override
 	protected void migrateSettings(int fromVersion, SavedSettings saved) {
 		if (fromVersion == 1) RenderSettings.migrate(saved, "Render", null);
+		if (fromVersion <= 2) saved.map("General", "Trigger", v -> "CLICK".equals(v.getAsString()) ? new JsonPrimitive("RIGHT_CLICK") : v);
 	}
 
 	public AutoPortal() {
-		super(Tags.AUTOMATION, "Auto Portal", "Builds a Nether portal where you right-click with obsidian, or in front of you when turned on.");
+		super(Tags.AUTOMATION, "Auto Portal", "Builds a Nether portal where you click with obsidian, or in front of you when turned on.");
 		formerNames("Portal Builder");
 	}
 
@@ -161,12 +168,35 @@ public class AutoPortal extends Module {
 	@Subscribe
 	private void onInteract(InteractEvent.Block e) {
 		// Only your own click, while nothing's being built (the build's placements post this event too).
-		if (trigger.get() != Trigger.CLICK || e.hand() != InteractionHand.MAIN_HAND || build != null && build.isRunning() || lightOn != null) return;
+		if (trigger.get() != Trigger.RIGHT_CLICK || e.hand() != InteractionHand.MAIN_HAND || busy()) return;
 		if (!mc.options.keyUse.isDown() || !mc.player.getMainHandItem().is(Items.OBSIDIAN)) return;
 		BlockHitResult hit = e.hit();
 		if (hit.getDirection() != Direction.UP) return;
 		e.cancel();
 		build(hit.getBlockPos().above(), mc.player.getDirection());
+	}
+
+	/**
+	 * Left Click: hitting a block with obsidian builds the portal on it instead of mining it, once a press; the mining it
+	 * would start (and go on with while the button's held) is cancelled.
+	 */
+	@Subscribe(priority = Priority.HIGH)
+	private void onHit(BlockBreakEvent.Start e) {
+		if (trigger.get() != Trigger.LEFT_CLICK || !inGame() || !mc.player.getMainHandItem().is(Items.OBSIDIAN)) return;
+		e.cancel();
+		if (leftHeld || busy()) return;
+		leftHeld = true;
+		build(e.pos().above(), mc.player.getDirection());
+	}
+
+	@Subscribe(priority = Priority.HIGH)
+	private void onHitHeld(BlockBreakEvent.Progress e) {
+		if (trigger.get() == Trigger.LEFT_CLICK && inGame() && mc.player.getMainHandItem().is(Items.OBSIDIAN)) e.cancel();
+	}
+
+	/** A portal is being built or lit. */
+	private boolean busy() {
+		return build != null && build.isRunning() || lightOn != null;
 	}
 
 	/** Builds a portal whose bottom frame row's inside starts at {@code base}, facing {@code facing}. */
@@ -212,6 +242,7 @@ public class AutoPortal extends Module {
 
 	@Subscribe(priority = Priority.HIGH)
 	private void onTick(TickEvent.Pre e) {
+		if (leftHeld && !mc.options.keyAttack.isDown()) leftHeld = false;
 		if (oneShot && ++oneShotTicks > ONE_SHOT_TICKS) {
 			warn("Couldn't finish the portal here.");
 			oneShotDone();
