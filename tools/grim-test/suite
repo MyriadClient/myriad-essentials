@@ -90,7 +90,8 @@ def item(slot):
 
 
 def position():
-    nums = re.findall(r"(-?[\d.]+)d", data("Pos"))
+    # (A coordinate near 0 comes as 3.2E-4d.)
+    nums = re.findall(r"(-?[\d.]+(?:E-?\d+)?)d", data("Pos"))
     return tuple(float(n) for n in nums[:3]) if len(nums) >= 3 else (0, 0, 0)
 
 
@@ -127,10 +128,12 @@ def settle(x, y, z, timeout=5.0):
     client("wait 5", timeout=10)
 
 
-# Respawned with every module off (.panic), then Elytra Swap back on for Elytra Fly's flights (No Durability, its
-# setting before it became a module, was on by default) but not for flying yourself.
-FRESH = ("closescreen", "respawn", ".panic", ".set elytra_swap when_you_fly false", ".toggle elytra_swap on",
-         ".set elytra_fly line middle", ".set elytra_fly steer_round true")
+# Respawned with every module off (.panic), then Elytra Tweaks back on with No Durability (on by default) for Elytra
+# Fly's flights.
+FRESH = ("closescreen", "respawn", ".panic", ".set elytra_tweaks no_durability true", ".toggle elytra_tweaks on",
+         ".set elytra_fly line middle", ".set elytra_fly steer_round true", ".set elytra_fly route_to none")
+# GRIM_KEEP_ON=monitor,other: modules turned back on after the .panic, to watch the tests with them.
+FRESH += tuple(f".toggle {m} on" for m in os.environ.get("GRIM_KEEP_ON", "").split(",") if m)
 
 
 def reset(x=1000.5, y=100, z=0.5, yaw=-90, pitch=0, arena=True):
@@ -1480,11 +1483,11 @@ def t_elytra_no_durability():
         f"tp {P} 3000.5 300 0.5 -90 0")
     time.sleep(1.5)
     mark()
-    # Elytra Swap when you fly yourself (Altitude has breaks instead). The elytra opened as a player does, jump pressed
-    # while falling, then gliding on its own, looking a little down. What it wore before Elytra Swap was on doesn't count.
-    client(".toggle elytra_swap off", ".set elytra_swap when_you_fly true", "look -90 10", "hold jump 2", "wait 5", timeout=30)
+    # Elytra Tweaks when you fly yourself (Altitude has breaks instead). The elytra opened as a player does, jump pressed
+    # while falling, then gliding on its own, looking a little down. What it wore before Elytra Tweaks was on doesn't count.
+    client(".toggle elytra_tweaks off", "look -90 10", "hold jump 2", "wait 5", timeout=30)
     before = elytra_damage()
-    client(".toggle auto_armor on", ".toggle elytra_swap on", "wait 200", ".toggle auto_armor off", ".toggle elytra_swap off", "wait 20", timeout=90)
+    client(".toggle auto_armor on", ".toggle elytra_tweaks on", "wait 200", ".toggle auto_armor off", ".toggle elytra_tweaks off", "wait 20", timeout=90)
     damage = elytra_damage() - before
     hp, x = health(), position()[0]
     return 0 <= damage <= 2 and hp > 0 and x > 3060, f"elytra damage {damage} after 10 s of flight, {x - 3000:.0f} blocks, health {hp:.0f}"
@@ -1496,7 +1499,7 @@ def health():
 
 
 def t_elytra_no_durability_landing():
-    # Elytra Swap keeps the server from gliding you, so it counts every block you come down as a fall; gliding down
+    # Elytra Tweaks keeps the server from gliding you, so it counts every block you come down as a fall; gliding down
     # to the ground afterwards must not cost any of it.
     client(*FRESH, "wait 20")
     # Force-loaded chunks take the fill without anyone there; then stand on the floor while setting up.
@@ -1504,11 +1507,11 @@ def t_elytra_no_durability_landing():
     time.sleep(1)
     cmd("fill 4990 150 -20 5400 150 20 stone", f"tp {P} 5000.5 151 10.5 -90 0", f"clear {P}", f"gamemode survival {P}", f"effect clear {P}",
         f"effect give {P} instant_health 1 5 true", f"item replace entity {P} armor.chest with elytra", f"item replace entity {P} hotbar.1 with diamond_chestplate")
-    client(".toggle elytra_swap on", ".set elytra_swap when_you_fly true", "look -90 0", timeout=30)
+    client(".toggle elytra_tweaks on", "look -90 0", timeout=30)
     cmd(f"tp {P} 5000.5 230 10.5 -90 0")
-    # Altitude flies a while, then you glide down yourself, Elytra Swap's own swapping (When You Fly) taking over.
+    # Altitude flies a while, then you glide down yourself, Elytra Tweaks' own swapping for you taking over.
     client(".toggle auto_armor on", ".set elytra_fly type altitude", ".toggle elytra_fly on", "wait 120", ".toggle elytra_fly off", "look -90 25", "wait 200", ".toggle auto_armor off",
-        ".toggle elytra_swap off", "wait 10", timeout=90)
+        ".toggle elytra_tweaks off", "wait 10", timeout=90)
     x, y, _ = position()
     hp = health()
     # Dying puts you back at spawn, at full health: only a landing out here counts.
@@ -1546,6 +1549,309 @@ def t_elytra_recast():
     return x - 4000 > 200 and abs(z - 0.5) < 0.2, f"{x - 4000:.0f} blocks in 10 s, {abs(z - 0.5):.2f} off the line"
 
 
+def t_elytra_recast_highway_snap():
+    # Highway Snap (the dev client counts the test server as 2b2t's network, the highway here being +X): turned on three
+    # blocks off the middle, beside the rail, the lane goes down the highway's middle; with it off, through your block.
+    recast_highway(f"tp {P} 4000.5 201 3.5 -90 0")
+    client(".set elytra_fly obstacles stop", ".set elytra_fly highway_snap true", "wait 10", ".set elytra_fly type recast", ".toggle elytra_fly on",
+        "wait 200", ".toggle elytra_fly off", "wait 20", timeout=90)
+    x, _, z = position()
+    recast_highway(f"tp {P} 4000.5 201 3.5 -90 0")
+    client(".set elytra_fly obstacles stop", ".set elytra_fly highway_snap false", "wait 10", ".set elytra_fly type recast", ".toggle elytra_fly on",
+        "wait 100", ".toggle elytra_fly off", ".set elytra_fly highway_snap true", "wait 20", timeout=90)
+    x2, _, z2 = position()
+    return x - 4000 > 150 and abs(z - 0.5) < 0.2 and x2 - 4000 > 50 and abs(z2 - 3.5) < 0.2, \
+        f"on: z={z:.2f} after {x - 4000:.0f} blocks (middle 0.5); off: z={z2:.2f} after {x2 - 4000:.0f} (start 3.5)"
+
+
+ROUTE_WAYPOINT = "RouteTest"
+
+
+def has_route_waypoint():
+    """Xaero's Minimap in the dev client, with the RouteTest waypoint (5000 201 250) in the test server's overworld
+    (add the line to run/xaero/minimap/Multiplayer_localhost/dim%0/mw$default_1.txt with the client closed)."""
+    run = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "run")
+    if not any(f.startswith("xaerominimap") for f in os.listdir(os.path.join(run, "mods"))): return False
+    path = os.path.join(run, "xaero", "minimap", "Multiplayer_localhost", "dim%0", "mw$default_1.txt")
+    return os.path.exists(path) and f":{ROUTE_WAYPOINT}:" in open(path).read()
+
+
+# ---- highway builder: solid netherrack round 2b2t's +X highway's line (z = 0), the floor at y 200 ------------------------
+
+HB_START = 6000
+# What one block along should look like once paved, at x HB_REF (z -3 to 2, y 200 to 203): obsidian floor z -2..1, an
+# obsidian rail at z -3 and 2 on the netherrack under it, room cleared above the floor, netherrack walls.
+HB_REF = 7000
+PAVED = ["fill {x} 200 -3 {x} 203 2 netherrack", "fill {x} 200 -2 {x} 200 1 obsidian", "fill {x} 201 -2 {x} 203 1 air",
+         "setblock {x} 201 -3 obsidian", "setblock {x} 201 2 obsidian"]
+DUG = ["fill {x} 200 -3 {x} 203 2 netherrack", "fill {x} 201 -2 {x} 203 1 air"]
+
+
+def highway_mass(end=HB_START + 120, setup=(), reference=PAVED):
+    """Netherrack from x 5990 to `end` (z -8..8, y 196..208), a pocket at the start with the tester in it on the
+    floor (rows z -2..1 at y 200), facing east; the reference slice at HB_REF; then `setup` commands."""
+    client(*FRESH, ".toggle highway_builder off", "wait 20")
+    forceload_area(5980, -16, end + 8, 16)
+    forceload_area(HB_REF - 2, -8, HB_REF + 2, 8)
+    cmd(f"tp {P} {HB_START - 2.5} 201 0.5 -90 0")
+    time.sleep(1.5)
+    for x in range(5990, end, 100):
+        cmd(f"fill {x} 196 -8 {min(x + 99, end)} 208 8 netherrack")
+    cmd(f"kill @e[type=item,x={HB_START},y=200,z=0,distance=..200]", f"fill {HB_START - 5} 201 -2 {HB_START} 203 1 air",
+        f"fill {HB_START - 5} 200 -2 {HB_START} 200 1 obsidian", *[c.format(x=HB_REF) for c in reference])
+    cmd(f"clear {P}", f"gamemode survival {P}", f"effect clear {P}", f"effect give {P} saturation 1 20 true",
+        f"tp {P} {HB_START - 2.5} 201 0.5 -90 0", *setup)
+    time.sleep(1)
+    mark()
+
+
+def highway_run(ticks, *settings, after=20):
+    # (after: a box or ender chest out when it's turned off goes back by itself, which takes a moment.)
+    client(".set highway_builder build pave", ".set highway_builder walk true", ".set highway_builder highway_snap true",
+           ".set highway_builder bounce false", ".set highway_builder restock false", ".set highway_builder throw_out_junk true", *settings, "wait 5",
+           ".toggle highway_builder on", f"wait {ticks}", ".toggle highway_builder off", f"wait {after}", timeout=(ticks + after) // 20 + 60)
+
+
+def highway_done_to():
+    """How far east the highway matches the reference slice without a gap: the last x that does."""
+    xs = list(range(HB_START + 1, HB_START + 120))
+    out = cmd(*[f"execute if blocks {x} 200 -3 {x} 203 2 {HB_REF} 200 -3 all" for x in xs])
+    answers = re.findall(r"Test (passed|failed)", out)
+    last = HB_START
+    for x, a in zip(xs, answers):
+        if a != "passed": break
+        last = x
+    return last
+
+
+# 2b2t's Grim takes these (air placement without turning, on any face); this server's flags them.
+HB_RELAXED = {"AirLiquidPlace", "PositionPlace", "RotationPlace"}
+
+
+def in_game():
+    return "not in a world" not in client("status", timeout=10)
+
+
+def highway_result(ticks, relaxed=()):
+    x, y, z = position()
+    done = highway_done_to()
+    fl = [f for f in flags() if f not in HB_RELAXED and f not in relaxed]
+    if not in_game(): return False, f"disconnected (done to x={done}); see the server log"
+    # Walking stops a block or two short of what's done; the last block behind you may still be going in.
+    # On the floor (z -2 to 2), its middle the edge at z 0.
+    ok = done - HB_START >= 8 and not fl and abs(z) < 1.5 and abs(y - 201) < 0.01
+    return ok, f"done to x={done} ({done - HB_START} blocks in {ticks // 20} s), at x={x:.1f} z={z:.2f} y={y:.1f}" + (f"  [flags: {', '.join(fl)}]" if fl else "")
+
+
+def t_highway_builder_pave():
+    highway_mass(setup=[f"give {P} netherite_pickaxe[enchantments={{efficiency:5}}]", f"give {P} obsidian 384"])
+    highway_run(400)
+    return highway_result(400)
+
+
+def t_highway_builder_dig():
+    # Holes in the floor ahead (filled with the netherrack mined on the way).
+    highway_mass(reference=DUG, setup=[f"give {P} netherite_pickaxe[enchantments={{efficiency:5}}]",
+                                       f"setblock {HB_START + 5} 200 0 air", f"fill {HB_START + 8} 200 -2 {HB_START + 8} 199 1 air"])
+    highway_run(400, ".set highway_builder build dig")
+    return highway_result(400)
+
+
+def t_highway_builder_lava():
+    # A lava source in the wall beside the room and one in the room itself: walled off and filled, the room left dry.
+    highway_mass(setup=[f"give {P} netherite_pickaxe[enchantments={{efficiency:5}}]", f"give {P} obsidian 192",
+                        f"setblock {HB_START + 6} 202 -3 lava", f"setblock {HB_START + 10} 202 0 lava", f"setblock {HB_START + 10} 204 1 lava"])
+    highway_run(400)
+    ok, text = highway_result(400)
+    lava = [p for p in ((HB_START + 6, 202, -3), (HB_START + 10, 202, 0), (HB_START + 10, 204, 1)) if passed(f"if block {p[0]} {p[1]} {p[2]} lava")]
+    health = re.search(r"([\d.]+)f", data("Health"))
+    hurt = health is not None and float(health.group(1)) < 20
+    return ok and not lava and not hurt and highway_done_to() > HB_START + 11, f"{text}; lava left at {len(lava)} spots, health {health.group(1) if health else '?'}"
+
+
+def t_highway_builder_restock_shulker():
+    # No loose obsidian: a shulker box of it in the inventory.
+    box = 'red_shulker_box[container=[{slot:0,item:{id:"obsidian",count:64}},{slot:1,item:{id:"obsidian",count:64}}]]'
+    highway_mass(setup=[f"give {P} netherite_pickaxe[enchantments={{efficiency:5}}]", f"item replace entity {P} inventory.5 with {box}"])
+    highway_run(500, ".set highway_builder restock true", ".set highway_builder from_shulker_boxes true",
+                ".set highway_builder farm_ender_chests false", ".set highway_builder from_ender_chest false")
+    ok, text = highway_result(500)
+    has_box = passed(f"if items entity {P} container.* red_shulker_box")
+    return ok and has_box, f"{text}; box {'back' if has_box else 'NOT back'} in the inventory"
+
+
+def t_highway_builder_farm():
+    # No obsidian: 20 ender chests, 4 kept, broken into obsidian with a plain pickaxe.
+    highway_mass(setup=[f"give {P} netherite_pickaxe[enchantments={{efficiency:5}}]", f"give {P} ender_chest 20"])
+    highway_run(600, ".set highway_builder restock true", ".set highway_builder from_shulker_boxes false",
+                ".set highway_builder farm_ender_chests true", ".set highway_builder keep_ender_chests 4", ".set highway_builder from_ender_chest false")
+    # The farm puts each chest down without turning to it, as 2b2t takes; this server's Grim refuses some of those
+    # (RotationPlace), and the finish that tick then breaks air (AirLiquidBreak).
+    ok, text = highway_result(600, relaxed={"AirLiquidBreak"})
+    m = re.search(r"count: (\d+)", data('Inventory[{id:"minecraft:ender_chest"}]'))
+    chests = int(m.group(1)) if m else 0
+    return ok and chests >= 4, f"{text}; {chests} ender chests left (4 kept)"
+
+
+def t_highway_builder_ender_chest():
+    # No obsidian: a shulker box of it in your ender chest, opened from one you carry (a Silk Touch pickaxe for it).
+    box = 'blue_shulker_box[container=[{slot:0,item:{id:"obsidian",count:64}},{slot:1,item:{id:"obsidian",count:64}}]]'
+    highway_mass(setup=[f"give {P} netherite_pickaxe[enchantments={{efficiency:5}}]", f"give {P} diamond_pickaxe[enchantments={{silk_touch:1}}]",
+                        f"give {P} ender_chest 1", f"item replace entity {P} enderchest.0 with {box}"])
+    highway_run(700, ".set highway_builder restock true", ".set highway_builder from_shulker_boxes true",
+                ".set highway_builder farm_ender_chests false", ".set highway_builder from_ender_chest true", after=200)
+    ok, text = highway_result(700)
+    chest = passed(f"if items entity {P} container.* ender_chest")
+    return ok and chest, f"{text}; ender chest {'back' if chest else 'NOT back'}"
+
+
+def paved(x1, x2):
+    """Commands for the +X highway already paved (as PAVED) from x `x1` to `x2`."""
+    return [f"fill {x1} 200 -3 {x2} 203 2 netherrack", f"fill {x1} 200 -2 {x2} 200 1 obsidian", f"fill {x1} 201 -2 {x2} 203 1 air",
+            f"fill {x1} 201 -3 {x2} 201 -3 obsidian", f"fill {x1} 201 2 {x2} 201 2 obsidian"]
+
+
+def t_highway_builder_bounce():
+    # 60 blocks already paved ahead: Elytra Fly bounces you down them (Recast, though Type says Altitude; the chestplate
+    # carried for Elytra Tweaks), stopping short of the netherrack after them, where paving goes on. Walking all the way
+    # would take 14 s of the 12.
+    end = HB_START + 60
+    highway_mass(end=HB_START + 160, setup=[f"give {P} netherite_pickaxe[enchantments={{efficiency:5}}]", f"give {P} obsidian 192",
+                                            f"item replace entity {P} armor.chest with elytra", f"item replace entity {P} inventory.5 with diamond_chestplate",
+                                            *paved(HB_START - 5, end)])
+    highway_run(240, ".set elytra_fly type altitude", ".set highway_builder bounce true", ".set highway_builder bounce_after 24")
+    client(".set elytra_fly type recast", timeout=10)
+    ok, text = highway_result(240)
+    x, _, _ = position()
+    worn = elytra_damage()
+    done = highway_done_to()
+    return ok and done >= end + 4 and x > end - 3 and worn == 0, f"{text}; elytra damage {worn}"
+
+
+# ---- highway builder on a diagonal: the network's SE diagonal (x = z) at 9000 ------------------------------------------
+
+HBD_X0 = 9000
+# One block across the diagonal at x HBD_REF (z -5 to 5, y 200 to 203): obsidian floor rows x - z -4..4, rails at ±5.
+HBD_REF = 9700
+
+
+def diagonal_cells(i):
+    """The diagonal's cross-section i blocks (in x) along from its start: x, and z from rail to rail."""
+    x = HBD_X0 + i
+    return x, x - 5, x + 5
+
+
+def diagonal_paved(i1, i2):
+    out = []
+    for i in range(i1, i2 + 1):
+        x, z1, z2 = diagonal_cells(i)
+        out += [f"fill {x} 200 {z1 + 1} {x} 200 {z2 - 1} obsidian", f"fill {x} 201 {z1 + 1} {x} 203 {z2 - 1} air",
+                f"setblock {x} 201 {z1} obsidian", f"setblock {x} 201 {z2} obsidian"]
+    return out
+
+
+def diagonal_mass(length=90, setup=()):
+    """Netherrack round the SE diagonal from HBD_X0 for `length` blocks in x, 6 paved behind its start with the tester on
+    them facing along it, the reference slice at HBD_REF, then `setup`."""
+    client(*FRESH, ".toggle highway_builder off", "wait 20")
+    x0 = HBD_X0
+    forceload(*{((x0 + i + d) >> 4, (x0 + i + e) >> 4) for i in range(-10, length + 10) for d in (-10, 10) for e in (-10, 10)})
+    forceload_area(HBD_REF - 2, -8, HBD_REF + 2, 8)
+    cmd(f"tp {P} {x0}.5 201 {x0}.5 -45 0")
+    time.sleep(1.5)
+    cmd(*[f"fill {x0 + i} 196 {x0 + i - 9} {x0 + i} 208 {x0 + i + 9} netherrack" for i in range(-8, length)])
+    r = HBD_REF
+    cmd(f"kill @e[type=item,x={x0},y=200,z={x0},distance=..200]", *diagonal_paved(-6, 0),
+        f"fill {r} 200 -5 {r} 203 5 netherrack", f"fill {r} 200 -4 {r} 200 4 obsidian", f"fill {r} 201 -4 {r} 203 4 air",
+        f"setblock {r} 201 -5 obsidian", f"setblock {r} 201 5 obsidian")
+    cmd(f"clear {P}", f"gamemode survival {P}", f"effect clear {P}", f"effect give {P} saturation 1 20 true",
+        f"tp {P} {x0}.5 201 {x0}.5 -45 0", *setup)
+    time.sleep(1)
+    mark()
+
+
+def diagonal_done_to(length=90):
+    """How far along the diagonal (in x) it matches the reference slice without a gap."""
+    out = cmd(*[f"execute if blocks {x} 200 {z1} {x} 203 {z2} {HBD_REF} 200 -5 all" for x, z1, z2 in (diagonal_cells(i) for i in range(1, length))])
+    last = 0
+    for i, a in enumerate(re.findall(r"Test (passed|failed)", out), start=1):
+        if a != "passed": break
+        last = i
+    return last
+
+
+def diagonal_result(ticks, relaxed=()):
+    x, y, z = position()
+    done = diagonal_done_to()
+    fl = [f for f in flags() if f not in HB_RELAXED and f not in relaxed]
+    if not in_game(): return False, f"disconnected (done to {done * 1.414:.0f} blocks along); see the server log", done
+    off = ((x - HBD_X0) - (z - HBD_X0)) / 1.414
+    ok = done >= 6 and not fl and abs(off) < 1.5 and abs(y - 201) < 0.01
+    return ok, f"done to {done * 1.414:.0f} blocks along ({done} in x) in {ticks // 20} s, {off:+.2f} off the middle, y={y:.1f}" + (f"  [flags: {', '.join(fl)}]" if fl else ""), done
+
+
+def t_highway_builder_diagonal():
+    # The network's SE diagonal (Highway Snap): 9 rows of floor between staircase rails, through solid netherrack.
+    diagonal_mass(setup=[f"give {P} netherite_pickaxe[enchantments={{efficiency:5}}]", f"give {P} obsidian 384"])
+    highway_run(400)
+    ok, text, _ = diagonal_result(400)
+    return ok, text
+
+
+def t_highway_builder_diagonal_bounce():
+    # 40 blocks (in x) of the diagonal already paved: bounced down, stopping short of the netherrack, paving on after.
+    diagonal_mass(setup=[f"give {P} netherite_pickaxe[enchantments={{efficiency:5}}]", f"give {P} obsidian 384",
+                         f"item replace entity {P} armor.chest with elytra", f"item replace entity {P} inventory.5 with diamond_chestplate",
+                         *diagonal_paved(1, 40)])
+    highway_run(300, ".set highway_builder bounce true", ".set highway_builder bounce_after 24")
+    ok, text, done = diagonal_result(300)
+    x, _, _ = position()
+    worn = elytra_damage()
+    return ok and done >= 43 and x - HBD_X0 > 37 and worn == 0, f"{text}; elytra damage {worn}"
+
+
+def t_nuker_netherrack():
+    # A wall of netherrack all round, mined as fast as Nuker goes with a pickaxe that breaks it at once: Paper counts
+    # every packet (500 a second over 7 seconds here; 2b2t's limit is tighter) and kicks past it.
+    highway_mass(setup=[f"give {P} netherite_pickaxe[enchantments={{efficiency:5}}]", f"fill {HB_START - 4} 196 -8 {HB_START + 30} 208 8 netherrack",
+                        f"fill {HB_START - 4} 200 -1 {HB_START - 1} 201 1 air", f"fill {HB_START - 4} 199 -1 {HB_START - 1} 199 1 obsidian"])
+    client(".set nuker range 5", ".set nuker floor keep", ".toggle nuker on", "wait 300", ".toggle nuker off", "wait 20", timeout=80)
+    still = in_game()
+    gone = sum(1 for x in range(HB_START - 6, HB_START + 4) for y in range(199, 206) for z in range(-5, 6) if passed(f"if block {x} {y} {z} air")) if still else 0
+    fl = [f for f in flags() if f not in HB_RELAXED]
+    return still and gone > 100 and not fl, ("still connected" if still else "KICKED (see the server log)") + f", {gone} blocks mined round you" + (f"  [flags: {', '.join(fl)}]" if fl else "")
+
+
+def t_elytra_recast_route():
+    # Route To over the network (the dev client counts the test server as 2b2t's): +X from 4800 east to where the +5k
+    # N/S grid road crosses it at x 5000, a turn there, and south along the road to beside the waypoint at z 250.
+    if not has_route_waypoint(): return True, "skipped: no Xaero's Minimap or RouteTest waypoint in the dev client (see has_route_waypoint)"
+    client(*FRESH, "wait 20")
+    forceload_area(4790, -10, 5010, 300)
+    cmd(f"tp {P} 4800.5 201 0.5 -90 0")
+    time.sleep(1.5)
+    road = []
+    for x in range(4790, 5011, 100):
+        x2 = min(x + 99, 5010)
+        road += [f"fill {x} 200 -6 {x2} 206 6 air", f"fill {x} 200 -{RAIL} {x2} 200 {RAIL} obsidian",
+                 f"fill {x} 201 -{RAIL} {x2} 201 -{RAIL} obsidian", f"fill {x} 201 {RAIL} {x2} 201 {RAIL} obsidian"]
+    # The road south from the highway's rail (a T), then a gap in that rail where they meet.
+    for z in range(RAIL + 1, 300, 100):
+        z2 = min(z + 99, 299)
+        road += [f"fill 4994 200 {z} 5006 206 {z2} air", f"fill {5000 - RAIL} 200 {z} {5000 + RAIL} 200 {z2} obsidian",
+                 f"fill {5000 - RAIL} 201 {z} {5000 - RAIL} 201 {z2} obsidian", f"fill {5000 + RAIL} 201 {z} {5000 + RAIL} 201 {z2} obsidian"]
+    road += [f"fill {5000 - RAIL + 1} 201 {RAIL} {5000 + RAIL - 1} 201 {RAIL} air"]
+    cmd(*road)
+    cmd(f"clear {P}", f"gamemode survival {P}", f"effect clear {P}", f"effect give {P} saturation 1 30 true",
+        f"item replace entity {P} armor.chest with elytra", f"tp {P} 4800.5 201 0.5 -90 0")
+    time.sleep(1)
+    mark()
+    client(".set elytra_fly obstacles stop", f".set elytra_fly route_to {ROUTE_WAYPOINT}", ".set elytra_fly on_arrival wait", "wait 10",
+        ".set elytra_fly type recast", ".toggle elytra_fly on", "wait 500", ".toggle elytra_fly off", ".set elytra_fly route_to none", "wait 20", timeout=120)
+    x, y, z = position()
+    return abs(x - 5000.5) < 1.5 and abs(z - 250.5) < 8 and y > 200.5, f"ended at x={x:.1f} z={z:.1f} y={y:.1f} (the waypoint's road at x 5000.5, z 250)"
+
+
 def t_elytra_recast_obstacles():
     # An ender chest and a 3-deep hole across the lane, Clear: past the chest (walked round with Baritone, or mined), and
     # the hole flown over, or (a hop coming down in it) stopped before it without Baritone and blocks, or across it with
@@ -1571,9 +1877,9 @@ def elytra_damage():
 
 
 def t_elytra_recast_no_durability():
-    # 30 s of bouncing with Elytra Swap: the server's glides must never last the 20 ticks that wear the elytra.
+    # 30 s of bouncing with Elytra Tweaks: the server's glides must never last the 20 ticks that wear the elytra.
     recast_highway(f"item replace entity {P} hotbar.1 with diamond_chestplate", end=4980)
-    client(".toggle elytra_swap on", ".set elytra_fly obstacles stop", "wait 10",
+    client(".toggle elytra_tweaks on", ".set elytra_fly obstacles stop", "wait 10",
         ".set elytra_fly type recast", ".toggle elytra_fly on", "wait 600", ".toggle elytra_fly off", "wait 20", timeout=120)
     x = position()[0]
     damage = elytra_damage()
@@ -1618,11 +1924,11 @@ def diagonal_strip(at, width, y1, y2, block):
 
 
 def t_elytra_recast_diagonal():
-    # 2b2t's diagonals: the server misses more landings here, so Elytra Swap's cut matters most; 15 s of bouncing with
+    # 2b2t's diagonals: the server misses more landings here, so Elytra Tweaks' cut matters most; 15 s of bouncing with
     # the chestplate in the main inventory mustn't wear the elytra.
     x0 = DIAGONAL_X0
     diagonal_highway(f"item replace entity {P} inventory.5 with diamond_chestplate")
-    client(".toggle elytra_swap on", ".set elytra_fly obstacles stop", "wait 10",
+    client(".toggle elytra_tweaks on", ".set elytra_fly obstacles stop", "wait 10",
         ".set elytra_fly type recast", ".toggle elytra_fly on", "wait 300", ".toggle elytra_fly off", "wait 20", timeout=90)
     x, y, z = position()
     worn = elytra_damage()
@@ -1725,7 +2031,7 @@ def t_elytra_recast_spare_elytras():
     # the same elytra keeps being used, spares stay where they are and don't wear, and nothing warns.
     recast_highway(f"item replace entity {P} inventory.5 with diamond_chestplate", f"item replace entity {P} inventory.10 with elytra",
         f"item replace entity {P} inventory.11 with elytra", f"item replace entity {P} inventory.12 with elytra", end=4980)
-    client(".set auto_armor chest elytra", ".set auto_armor await_landing false", ".toggle auto_armor on", ".toggle elytra_swap on",
+    client(".set auto_armor chest elytra", ".set auto_armor await_landing false", ".toggle auto_armor on", ".toggle elytra_tweaks on",
         ".set elytra_fly obstacles stop", "wait 10", ".set elytra_fly type recast", ".toggle elytra_fly on", "wait 400",
         ".toggle elytra_fly off", "wait 40", ".toggle auto_armor off", ".set auto_armor chest chestplate",
         ".set auto_armor await_landing true", timeout=90)
@@ -1737,11 +2043,11 @@ def t_elytra_recast_spare_elytras():
 
 
 def t_elytra_recast_full_hotbar():
-    # No hotbar slot for the chestplate: Elytra Swap says so once and the bounce carries on (it used to release your
+    # No hotbar slot for the chestplate: Elytra Tweaks says so once and the bounce carries on (it used to release your
     # keys every tick trying).
     recast_highway(f"item replace entity {P} inventory.5 with diamond_chestplate",
         *[f"item replace entity {P} hotbar.{i} with {item} 64" for i, item in enumerate(["dirt", "cobblestone", "stone", "oak_planks", "glass", "sand", "gravel", "netherrack", "andesite"])])
-    client(".toggle elytra_swap on", ".set elytra_fly obstacles stop", "wait 10",
+    client(".toggle elytra_tweaks on", ".set elytra_fly obstacles stop", "wait 10",
         ".set elytra_fly type recast", ".toggle elytra_fly on", "wait 200", ".toggle elytra_fly off", "wait 20", timeout=90)
     x = position()[0]
     # (The warning is a toast, not in the log.) Nothing was clicked: the chestplate is where it was, the hotbar unchanged.
@@ -1922,8 +2228,8 @@ def t_altitude_preserve():
         f"tp {P} 6000.5 300 0.5 -90 0")
     time.sleep(1.5)
     mark()
-    client(".toggle elytra_swap off", ".set elytra_fly type altitude", ".toggle elytra_fly on", "wait 60", "status", ".toggle elytra_fly off",
-        ".toggle elytra_swap on", timeout=60)
+    client(".toggle elytra_tweaks off", ".set elytra_fly type altitude", ".toggle elytra_fly on", "wait 60", "status", ".toggle elytra_fly off",
+        ".toggle elytra_tweaks on", timeout=60)
     y = position()[1]
     worn, spare = damage(102), damage(14)
     # The fresh one wears a point a second for the rest of the flight.
@@ -1931,7 +2237,7 @@ def t_altitude_preserve():
 
 
 def t_elytra_wearing_out():
-    # Altitude with an elytra that won't last the flight (102 uses left, 225 blocks up, no chestplate for Elytra Swap): it has to come
+    # Altitude with an elytra that won't last the flight (102 uses left, 225 blocks up, no chestplate for Elytra Tweaks): it has to come
     # down and land before it breaks, not fall when it does.
     client(*FRESH, "wait 20")
     cmd(f"clear {P}", f"gamemode survival {P}", f"effect clear {P}", f"effect give {P} instant_health 1 5 true",
@@ -1946,13 +2252,13 @@ def t_elytra_wearing_out():
 
 
 def t_elytra_altitude_no_durability():
-    # Altitude with Elytra Swap: the server glides a tick at a time, each start once it has the elytra on. 30 s.
+    # Altitude with Elytra Tweaks: the server glides a tick at a time, each start once it has the elytra on. 30 s.
     client(*FRESH, "wait 20")
     cmd(f"clear {P}", f"gamemode survival {P}", f"item replace entity {P} armor.chest with elytra", f"item replace entity {P} hotbar.1 with diamond_chestplate",
         f"tp {P} 13000.5 300 0.5 -90 0")
     time.sleep(1.5)
     mark()
-    client(".toggle elytra_swap on", ".set elytra_fly after_landing stay", "look -90 0", timeout=30)
+    client(".toggle elytra_tweaks on", ".set elytra_fly after_landing stay", "look -90 0", timeout=30)
     # A teleport keeps a glide going: what it wore before Altitude was on doesn't count.
     before = elytra_damage()
     client(".set elytra_fly type altitude", ".toggle elytra_fly on", "wait 600", timeout=60)
@@ -1963,14 +2269,14 @@ def t_elytra_altitude_no_durability():
 
 
 def t_altitude_lock_heading():
-    # Lock Rotation with Elytra Swap: the camera turns 90° (and back and forth) mid-flight, the flight keeps going
-    # east, through Elytra Swap's glide restarts too.
+    # Lock Rotation with Elytra Tweaks: the camera turns 90° (and back and forth) mid-flight, the flight keeps going
+    # east, through Elytra Tweaks' glide restarts too.
     client(*FRESH, "wait 20")
     cmd(f"clear {P}", f"gamemode survival {P}", f"item replace entity {P} armor.chest with elytra", f"item replace entity {P} hotbar.1 with diamond_chestplate",
         f"tp {P} 15000.5 300 0.5 -90 0")
     time.sleep(1.5)
     mark()
-    client(".toggle elytra_swap on", ".set elytra_fly after_landing stay", ".toggle rotation_lock on", "look -90 0", timeout=30)
+    client(".toggle elytra_tweaks on", ".set elytra_fly after_landing stay", ".toggle rotation_lock on", "look -90 0", timeout=30)
     client(".set elytra_fly type altitude", ".toggle elytra_fly on", "wait 40", "look 0 0", "wait 120", "look 60 30", "wait 120", "look 0 -20", "wait 120", timeout=60)
     x, y, z = position()
     client(".toggle elytra_fly off", ".toggle rotation_lock off", timeout=30)
@@ -1978,19 +2284,19 @@ def t_altitude_lock_heading():
 
 
 def t_elytra_altitude_spare():
-    # Altitude with Elytra Swap: the worn elytra (52 uses left, less than landing from 300 takes) is
+    # Altitude with Elytra Tweaks: the worn elytra (52 uses left, less than landing from 300 takes) is
     # swapped in mid-air for the spare in the inventory, and the flight goes on.
     client(*FRESH, "wait 20")
     cmd(f"clear {P}", f"gamemode survival {P}", f"effect clear {P}", f"effect give {P} instant_health 1 5 true",
         f"item replace entity {P} armor.chest with elytra[damage=380]", f"item replace entity {P} inventory.5 with elytra",
         f"item replace entity {P} hotbar.1 with diamond_chestplate")
-    client(".toggle elytra_swap on", ".set elytra_fly after_landing stay", "look -90 0", timeout=30)
+    client(".toggle elytra_tweaks on", ".set elytra_fly after_landing stay", "look -90 0", timeout=30)
     cmd(f"tp {P} 11000.5 300 0.5 -90 0")
     time.sleep(1.5)
     mark()
     client(".set elytra_fly type altitude", ".toggle elytra_fly on", "wait 300", timeout=60)
     x, y, _ = position()
-    # The elytra in use: worn, or in the hotbar during Elytra Swap's break.
+    # The elytra in use: worn, or in the hotbar during Elytra Tweaks' break.
     damage = elytra_damage()
     client(".toggle elytra_fly off", timeout=30)
     return damage < 100 and y > 150, f"worn elytra damage {damage} after {x - 11000:.0f} blocks, y={y:.0f}"
@@ -2138,6 +2444,18 @@ TESTS = [
     ("recast diagonal", t_elytra_recast_diagonal),
     ("recast diagonal obstacles", t_elytra_recast_diagonal_obstacles),
     ("recast between blocks", t_elytra_recast_between_blocks),
+    ("recast highway snap", t_elytra_recast_highway_snap),
+    ("recast route", t_elytra_recast_route),
+    ("nuker netherrack", t_nuker_netherrack),
+    ("highway builder pave", t_highway_builder_pave),
+    ("highway builder dig", t_highway_builder_dig),
+    ("highway builder lava", t_highway_builder_lava),
+    ("highway builder restock shulker", t_highway_builder_restock_shulker),
+    ("highway builder farm", t_highway_builder_farm),
+    ("highway builder ender chest", t_highway_builder_ender_chest),
+    ("highway builder bounce", t_highway_builder_bounce),
+    ("highway builder diagonal", t_highway_builder_diagonal),
+    ("highway builder diagonal bounce", t_highway_builder_diagonal_bounce),
     ("recast steer round", t_elytra_recast_steer_round),
     ("recast steer round diagonal", t_elytra_recast_steer_round_diagonal),
     ("recast steer round cluster", t_elytra_recast_steer_round_cluster),
@@ -2171,6 +2489,10 @@ FLAGS_RELAXED = {name: {"RotationPlace", "AirLiquidPlace", "PositionPlace"} for 
                                                                                         "auto_portal full hotbar", "auto_portal air place",
                                                                                         "scaffold sprinting 2b2t", "scaffold diagonal 2b2t", "scaffold air place 2b2t",
                                                                                         "scaffold tower 2b2t")}
+FLAGS_RELAXED.update({"highway builder farm": {"RotationPlace", "AirLiquidPlace", "PositionPlace", "AirLiquidBreak"}})
+FLAGS_RELAXED.update({name: {"RotationPlace", "AirLiquidPlace", "PositionPlace"} for name in (
+    "nuker netherrack", "highway builder pave", "highway builder dig", "highway builder lava", "highway builder restock shulker",
+    "highway builder ender chest", "highway builder bounce", "highway builder diagonal", "highway builder diagonal bounce")})
 # Known to fail now and then for reasons that aren't the code under test. They run as usual; one that fails gets one
 # more try, alone, at the end, and only fails the run if it fails again. Anything else that fails is a failure.
 FLAKY = {
