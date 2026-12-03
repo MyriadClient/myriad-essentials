@@ -36,6 +36,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
@@ -122,14 +123,18 @@ public class Nametags extends Module {
 	private final SettingGroup sgOthers = settings.group("Others");
 	private final BoolSetting mobs = sgOthers.bool("Mobs").description("Name and health over mobs.").build();
 	private final BoolSetting items = sgOthers.bool("Items").description("Names and counts over dropped items.").defaultValue(true).build();
+	private final BoolSetting itemFrames = sgOthers.bool("Item Frames").description("The item in each item frame, over the frame (empty frames "
+		+ "get none).").build();
 	private final BoolSetting group = sgOthers.bool("Group").description("One tag for things together: items by kind, mobs by type, pearls by thrower, "
-		+ "each with a count.").defaultValue(true).build();
-	private final BoolSetting itemIcons = sgOthers.bool("Item Icons").description("Each item's icon before its name.").defaultValue(true).visible(items::get).build();
+		+ "framed items by kind, each with a count.").defaultValue(true).build();
+	private final BoolSetting itemIcons = sgOthers.bool("Item Icons").description("Each item's icon before its name.").defaultValue(true)
+		.visible(() -> items.get() || itemFrames.get()).build();
 	private final BoolSetting despawnTimer = sgOthers.bool("Despawn Timer").description("How long until an item despawns: exact for items you saw dropped, "
 		+ "at most (≤) for one already lying there when you came, which the server doesn't say the age of.").visible(items::get).build();
 	private final BoolSetting itemAge = sgOthers.bool("Item Age").description("How long an item has lain there: exact for items you saw dropped, at least "
 		+ "(≥) since you first saw it for others.").visible(items::get).build();
-	private final DoubleSetting itemRange = sgOthers.decimal("Item Range").description("How near items have to be for a tag, in blocks.").defaultValue(32).range(1, 128).decimals(0).visible(items::get).build();
+	private final DoubleSetting itemRange = sgOthers.decimal("Item Range").description("How near items (and item frames) have to be for a tag, in blocks.")
+		.defaultValue(32).range(1, 128).decimals(0).visible(() -> items.get() || itemFrames.get()).build();
 	private final BoolSetting pearls = sgOthers.bool("Pearls").description("Who threw each ender pearl.").defaultValue(true).build();
 
 	/** Vanilla's: how many ticks an item lies on the ground. */
@@ -163,7 +168,7 @@ public class Nametags extends Module {
 	}
 
 	public Nametags() {
-		super(Tags.RENDER, "Nametags", "Draws readable name tags for players, mobs, items and pearls.");
+		super(Tags.RENDER, "Nametags", "Draws readable name tags for players, mobs, items, item frames and pearls.");
 	}
 
 	/** 2: Background and Durability became choices (box, shadow or none; percent or bar), Group Items became Group. */
@@ -186,7 +191,7 @@ public class Nametags extends Module {
 	@Subscribe
 	private void onVanillaTag(EntityRenderEvent.Nametag e) {
 		Entity entity = e.entity();
-		boolean ours = entity instanceof Player ? players.get() : entity instanceof ItemEntity ? items.get()
+		boolean ours = entity instanceof Player ? players.get() : entity instanceof ItemEntity ? items.get() : entity instanceof ItemFrame ? itemFrames.get()
 			: entity instanceof LivingEntity && !(entity instanceof ArmorStand) && mobs.get();
 		if (ours) e.cancel();
 	}
@@ -228,6 +233,7 @@ public class Nametags extends Module {
 		java.util.Arrays.sort(order, Comparator.comparingDouble(i -> -depth.get(i)));
 		for (int i : order) draws.get(i).run();
 		if (items.get()) drawItems(c, e.tickDelta());
+		if (itemFrames.get()) drawFrames(c, e.tickDelta());
 	}
 
 	/** Things within {@link #GROUP_SQR} of a group's first one, together (each alone without Group). */
@@ -629,6 +635,40 @@ public class Nametags extends Module {
 				rows.add(parts);
 			}
 			rows(c, top(g, tickDelta, 0.3), rows);
+		}
+	}
+
+	/** Over item frames, what each holds: one row per kind in a group (a map wall's maps), with how many frames hold it. */
+	private void drawFrames(Canvas c, float tickDelta) {
+		double maxSq = itemRange.get() * itemRange.get();
+		List<ItemFrame> near = new ArrayList<>();
+		for (Entity entity : mc.level.entitiesForRendering()) {
+			if (entity instanceof ItemFrame frame && !frame.getItem().isEmpty() && mc.player.distanceToSqr(entity) <= maxSq) near.add(frame);
+		}
+		for (List<ItemFrame> g : groups(near)) {
+			Map<String, Integer> counts = new LinkedHashMap<>();
+			Map<String, ItemStack> icons = new LinkedHashMap<>();
+			for (ItemFrame frame : g) {
+				ItemStack s = frame.getItem();
+				String name = s.getHoverName().getString();
+				counts.merge(name, s.getCount(), Integer::sum);
+				icons.putIfAbsent(name, s.copyWithCount(1));
+			}
+			List<Map.Entry<String, Integer>> sorted = new ArrayList<>(counts.entrySet());
+			sorted.sort(Map.Entry.<String, Integer>comparingByValue().reversed());
+			List<List<Part>> rows = new ArrayList<>();
+			for (int i = 0; i < sorted.size() && i < MAX_ROWS; i++) {
+				if (i == MAX_ROWS - 1 && sorted.size() > MAX_ROWS) {
+					rows.add(List.of(Part.text("+" + (sorted.size() - i) + " more", nameColor.argb())));
+					break;
+				}
+				Map.Entry<String, Integer> en = sorted.get(i);
+				List<Part> parts = new ArrayList<>(2);
+				if (itemIcons.get()) parts.add(Part.icon(icons.get(en.getKey())));
+				parts.add(Part.text(en.getValue() > 1 ? en.getKey() + " x" + en.getValue() : en.getKey(), nameColor.argb()));
+				rows.add(parts);
+			}
+			rows(c, top(g, tickDelta, 0.1), rows);
 		}
 	}
 
