@@ -81,6 +81,7 @@ import dev.myriadclient.essentials.modules.world.PacketMine;
 import dev.myriadclient.essentials.modules.world.PlacementTweaks;
 import dev.myriadclient.essentials.modules.world.Reach;
 import dev.myriadclient.essentials.modules.world.Scaffold;
+import dev.myriadclient.essentials.modules.world.highway.HighwayBuilder;
 import dev.myriadclient.essentials.modules.world.WallInteract;
 import dev.myriadclient.essentials.util.ContainersCommand;
 import dev.myriadclient.essentials.util.HiddenPosListSetting;
@@ -129,7 +130,7 @@ public final class Essentials implements MyriadAddon {
 		ctx.registerModules(movement, elytraTweaks, rotationLock);
 		ctx.registerModules(combat, new KillAura(), new Offhand(), new AutoArmor(), new Velocity(), new AutoDisconnect());
 		ctx.registerModules(movement, elytraFly, new RocketBoost(), new InventoryMove(), new NoSlow());
-		ctx.registerModules(world, new Scaffold(), new PlacementTweaks(), new PacketMine(), new Nuker(), new Reach(), new WallInteract());
+		ctx.registerModules(world, new Scaffold(), new PlacementTweaks(), new PacketMine(), new Nuker(), new Reach(), new WallInteract(), new HighwayBuilder());
 		ctx.registerModules(player, new InventoryTweaks(), new Replenish(), new MiddleClick(), new AutoReconnect());
 		ctx.registerModules(render, new EntityESP(), new Tracers(), new Nametags(), new StorageESP(), new BlockESP(), new BlockHighlight(), new FullBright(),
 			new NoRender(), new TimeOfDay(), new ViewModel(), new Zoom(), new FreeLook(), new Freecam(), new Tooltips(), new Chat(), new ExtraTab());
