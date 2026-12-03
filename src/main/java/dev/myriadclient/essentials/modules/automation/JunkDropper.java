@@ -42,7 +42,7 @@ import java.util.regex.Pattern;
  * <p>
  * Throws every junk stack at once (one click each), from the hotbar and main inventory (not your armour or off hand),
  * and only while no container is open and the server takes clicks (not while you sprint or move on Grim), so it never
- * costs you speed.
+ * costs you speed. Your hand doesn't swing on screen for its throws.
  */
 public class JunkDropper extends Module {
 	private final RegistryListSetting<Item> items = sgGeneral.items("Items").description("Items to throw out, every one whatever it's called.")
@@ -130,13 +130,28 @@ public class JunkDropper extends Module {
 		if (!Myriad.inventory().safeToClick()) return;
 		var inventory = mc.player.getInventory();
 		// Every junk stack in this tick (a whole stack is one click), as far as the click budget goes; the rest the next.
-		for (int i = 0; i < 36; i++) {
-			ItemStack stack = inventory.getItem(i);
-			if (junkReason(stack) == null || Myriad.inventory().isSpared(stack)) continue;
-			// (One not dropped, its slot's last click unanswered or the budget spent, waits for the next tick.)
-			Myriad.inventory().drop(i, true);
+		throwing = true;
+		try {
+			for (int i = 0; i < 36; i++) {
+				ItemStack stack = inventory.getItem(i);
+				if (junkReason(stack) == null || Myriad.inventory().isSpared(stack)) continue;
+				// (One not dropped, its slot's last click unanswered or the budget spent, waits for the next tick.)
+				Myriad.inventory().drop(i, true);
+			}
+		} finally {
+			throwing = false;
 		}
 	}
+
+	/**
+	 * True while Junk Dropper's throws go out: the swing vanilla shows for a throw is left out then (LivingEntityMixin),
+	 * so your hand doesn't flick for every bit of junk. Others still see the server's swing.
+	 */
+	public static boolean throwing() {
+		return throwing;
+	}
+
+	private static boolean throwing;
 
 	/** With Add Bind held, a click on an item in your inventory adds it to Items or Named, or takes it off. */
 	@Subscribe
