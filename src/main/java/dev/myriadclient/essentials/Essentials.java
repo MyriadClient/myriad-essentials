@@ -69,6 +69,7 @@ import dev.myriadclient.essentials.modules.render.Freecam;
 import dev.myriadclient.essentials.modules.render.FullBright;
 import dev.myriadclient.essentials.modules.render.Nametags;
 import dev.myriadclient.essentials.modules.render.NoRender;
+import dev.myriadclient.essentials.modules.render.Notifier;
 import dev.myriadclient.essentials.modules.render.StorageESP;
 import dev.myriadclient.essentials.modules.render.TimeOfDay;
 import dev.myriadclient.essentials.modules.render.Tooltips;
@@ -133,7 +134,7 @@ public final class Essentials implements MyriadAddon {
 		ctx.registerModules(world, new Scaffold(), new PlacementTweaks(), new PacketMine(), new Nuker(), new Reach(), new WallInteract(), new HighwayBuilder());
 		ctx.registerModules(player, new InventoryTweaks(), new Replenish(), new MiddleClick(), new AutoReconnect());
 		ctx.registerModules(render, new EntityESP(), new Tracers(), new Nametags(), new StorageESP(), new BlockESP(), new BlockHighlight(), new FullBright(),
-			new NoRender(), new TimeOfDay(), new ViewModel(), new Zoom(), new FreeLook(), new Freecam(), new Tooltips(), new Chat(), new ExtraTab());
+			new NoRender(), new TimeOfDay(), new ViewModel(), new Zoom(), new FreeLook(), new Freecam(), new Tooltips(), new Chat(), new Notifier(), new ExtraTab());
 		ctx.registerModules(automation, autoEat, new AutoTool(), new AutoWalk(), new AntiAfk(), new AutoMend(), new AutoSort(), new AutoRename(),
 			new AutoCraft(), new VillagerRoller(), new AutoTrader(), new AutoFarmer(), new JunkDropper(), new Printer(), new AutoPortal());
 		// Baritone's settings, made from Baritone's own list, with its path and goal drawn: only when it's installed.
