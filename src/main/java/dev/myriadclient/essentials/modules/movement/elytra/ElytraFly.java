@@ -13,8 +13,10 @@ import dev.myriadclient.api.setting.DoubleSetting;
 import dev.myriadclient.api.setting.EnumSetting;
 import dev.myriadclient.api.setting.SavedSettings;
 import dev.myriadclient.essentials.modules.movement.RotationLock;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
+import java.util.function.DoubleSupplier;
 
 /**
  * Flies an elytra, three ways (Type): {@link Recast} bounces along highways, {@link Altitude} crosses open country
@@ -175,6 +177,8 @@ public class ElytraFly extends Module {
 
 	/** The type that should fly now: the chosen one, unless it's Control on a server that sets it back. */
 	private ElytraMode wanted() {
+		// A lane lent for a bounce (see bounceAlong) is Recast's, whatever Type says.
+		if (recast.lent() != null) return recast;
 		return switch (type.get()) {
 			case ALTITUDE -> altitude;
 			case CONTROL -> AntiCheat.inEffect().simulatesGlide() ? null : control;
@@ -190,6 +194,47 @@ public class ElytraFly extends Module {
 
 	@Override
 	protected void onDisable() {
+		if (flying != null) flying.stop();
+		flying = null;
+		recast.lend(null);
+	}
+
+	/**
+	 * Bounces you down a lane for another module (Highway Builder over a stretch it's finished): Recast flies it, whatever
+	 * Type is chosen, along {@code yaw} through {@code origin}, until you stand again: short of {@code stopAt} blocks along
+	 * the lane from {@code origin} (asked each tick; +infinity for nowhere yet), or of anything else that stops the bounce
+	 * (something in the lane, being stuck, hunger, no elytra). Nothing is cleared and Baritone isn't asked: the lane is the
+	 * other module's again (see {@link #bounceOver}), and you stand until {@link #endBounce}. Elytra Fly itself stays off
+	 * meanwhile, so a profile saved during the bounce doesn't turn it on next time. False, doing nothing, while Elytra
+	 * Fly is on or there's no elytra to glide with (worn, or carried with Elytra Tweaks' No Durability).
+	 */
+	public boolean bounceAlong(float yaw, Vec3 origin, DoubleSupplier stopAt) {
+		if (isEnabled() || flying != null || mc.player == null) return false;
+		recast.lend(new Recast.Lent(yaw, origin, stopAt));
+		if (!recast.canGlide()) {
+			recast.lend(null);
+			return false;
+		}
+		flying = recast;
+		recast.start();
+		return true;
+	}
+
+	/** Whether a bounce {@link #bounceAlong} started is flying (Elytra Fly may be off meanwhile). */
+	boolean lending() {
+		return recast.lent() != null;
+	}
+
+	/** Whether the bounce {@link #bounceAlong} started is over: you stand again (or Elytra Fly was turned off over it). */
+	public boolean bounceOver() {
+		return recast.lent() == null || recast.lentOver();
+	}
+
+	/** Ends a bounce {@link #bounceAlong} started: Recast stops, unless Elytra Fly was turned on meanwhile. */
+	public void endBounce() {
+		if (recast.lent() == null) return;
+		recast.lend(null);
+		if (isEnabled()) return;
 		if (flying != null) flying.stop();
 		flying = null;
 	}

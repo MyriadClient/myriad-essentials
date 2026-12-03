@@ -20,7 +20,10 @@ import dev.myriadclient.api.service.Breaking;
 import dev.myriadclient.api.service.Notifications;
 import dev.myriadclient.api.service.Placement;
 import dev.myriadclient.api.service.Rotations;
+import dev.myriadclient.api.map.Waypoint;
+import dev.myriadclient.essentials.util.Highways;
 import dev.myriadclient.api.setting.BoolSetting;
+import dev.myriadclient.api.setting.ChoiceSetting;
 import dev.myriadclient.api.setting.EnumSetting;
 import dev.myriadclient.essentials.modules.automation.AutoEat;
 import net.minecraft.core.BlockPos;
@@ -44,6 +47,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.DoubleSupplier;
 import java.util.function.Predicate;
 
 /**
@@ -75,6 +79,13 @@ import java.util.function.Predicate;
  * there. It also notices when it's stuck, or the server keeps setting you back, and doesn't keep trying. The lane's
  * height is kept from where you first stand: off the line or below it (a fall off the highway), Baritone walks you back
  * onto it before bouncing on. When the way can't be cleared, If Blocked waits there or disconnects.
+ * <p>
+ * On 2b2t's Nether highways ({@link Highways}, as netherhighways.org maps them), Highway Snap puts the lane down the
+ * middle of the highway you start on or beside that runs the way you face, its floor found where the network has it;
+ * off, the lane is yours on any flat run. Route To flies to a waypoint over the network: a route from where you are to
+ * where the network comes nearest it, each leg a lane, stopped for at its end like anything ahead and walked the rest,
+ * then the next leg's lane from the crossing; at the end On Arrival waits or disconnects. Blocked Reports has routes
+ * go round stretches the map reports blocked.
  * <p>
  * Ground Terrain is for land that isn't flat: it steers where you look, with no lane or lane height, and follows the
  * ground. A step up of up to a block is hopped up, the hop rising without its dive until you're over the step's top
@@ -134,6 +145,10 @@ public class Recast extends GlideMode {
 		WAIT, DISCONNECT
 	}
 
+	public enum OnArrival {
+		WAIT, DISCONNECT
+	}
+
 	public enum Ground {
 		HIGHWAY, TERRAIN
 	}
@@ -153,17 +168,57 @@ public class Recast extends GlideMode {
 	private final EnumSetting<Line> line = sgGeneral.oneOf("Line", Line.MIDDLE)
 		.description("Where across the highway the lane runs. Middle: through the middle of the blocks you start on. Between Blocks: along the edge between two of them (on the side you stand), your feet over both, so a hole one block wide in either doesn't get in the way.")
 		.visible(() -> chosen() && !terrain()).build();
+	private final BoolSetting highwaySnap = sgGeneral.bool("Highway Snap")
+		.description("On 2b2t's Nether highways (the network netherhighways.org maps): when you turn it on beside or on one, the lane goes down the middle of that highway, the way it runs, rather than through the block you stand on. Off: the lane is yours on any flat run.")
+		.defaultValue(true).visible(() -> chosen() && !terrain()).build();
+	private final ChoiceSetting routeTo = sgGeneral.choice("Route To", Recast::routeChoices)
+		.description("On 2b2t's Nether highways: one of your map's waypoints (Xaero's Minimap) to go to over the highway network, turning at its crossings, as far as where the network comes nearest it. An Overworld waypoint counts where it is in the Nether. Back to None once you arrive. None: the lane you face.")
+		.defaultValue(NO_ROUTE).visible(() -> chosen() && !terrain()).build();
+	private final EnumSetting<OnArrival> onArrival = sgGeneral.oneOf("On Arrival", OnArrival.WAIT)
+		.description("At the end of a route: wait there, or disconnect.").visible(() -> chosen() && !terrain() && routing()).build();
+	private final BoolSetting blockedReports = sgGeneral.bool("Blocked Reports")
+		.description("Routes go round stretches of the axis highways and diagonals that netherhighways.org's map reports blocked (traps, griefed). Asks that site for its reports when a route is planned, at most every five minutes.")
+		.defaultValue(false).visible(() -> chosen() && !terrain() && routing()).build();
 	private final BoolSetting steerRound = sgGeneral.bool("Steer Round")
 		.description("Turn aside mid-bounce round a block or a hole in the lane that has room beside it (inside a highway's rails), and back onto the lane after it, instead of stopping for it.")
 		.defaultValue(true).visible(() -> chosen() && !terrain()).build();
+
+	/** Route To's first choice: no route. (An empty value, as older configs kept it, means the same.) */
+	private static final String NO_ROUTE = "None";
+
+	/** Route To's choices: None, then your map's waypoints for this server, this dimension's first. */
+	private static List<String> routeChoices() {
+		List<String> names = new ArrayList<>();
+		names.add(NO_ROUTE);
+		Myriad.maps().waypoints().stream().map(Waypoint::name).filter(n -> !n.equalsIgnoreCase(NO_ROUTE)).distinct().forEach(names::add);
+		return names;
+	}
+
+	/** Whether Route To names a waypoint. */
+	private boolean routing() {
+		String name = routeTo.get();
+		return !name.isBlank() && !name.equals(NO_ROUTE);
+	}
 
 	private enum State {
 		IDLE, BOUNCING, BRAKING, WALKING, MINING, PATHING, WAITING, BLOCKED, UNDER, FILLING, HUNGRY
 	}
 
-	/** What's ahead in the lane, and how far along it. CEILING: too low to hop under, but room to walk. */
+	/**
+	 * What's ahead in the lane, and how far along it. CEILING: too low to hop under, but room to walk. TURN: the end of a
+	 * route's leg, a crossing to turn at (or the route's end). END: where a lane another module lent stops (see
+	 * {@link Lent}).
+	 */
 	private enum Hazard {
-		BLOCKS, CEILING, HOLE, UNLOADED, STUCK, OFF_LANE
+		BLOCKS, CEILING, HOLE, UNLOADED, STUCK, OFF_LANE, TURN, END
+	}
+
+	/**
+	 * A lane another module lends Recast for a bounce (see {@link ElytraFly#bounceAlong}): along {@code yaw} through
+	 * {@code origin}, stopping short of {@code stopAt} blocks along it from there (asked each tick; +infinity for nowhere
+	 * yet). Flown on a highway whatever Ground says, with no route; nothing in it is cleared and Baritone isn't asked.
+	 */
+	record Lent(float yaw, Vec3 origin, DoubleSupplier stopAt) {
 	}
 
 	private record Obstruction(Hazard hazard, double distance, List<BlockPos> blocks) {
@@ -280,6 +335,8 @@ public class Recast extends GlideMode {
 	 * how many.
 	 */
 	private static final double ROUND_PLAN_EARLY = 4, ROUND_TRY_STEP = 0.2, ROUND_STOP_TICKS = 16;
+	/** Slower speeds a way round is tried at when none fits at yours: this share of it, twice; never below the last, b/t. */
+	private static final double ROUND_SLOWER = 0.6, ROUND_SLOWEST = 0.8;
 	private static final int ROUND_MAX_TRIES = 6, ROUND_MAX_MORE = 3;
 	/**
 	 * How much larger the half of a move that goes first is made, so a slightly different glide doesn't swap them; and
@@ -290,6 +347,24 @@ public class Recast extends GlideMode {
 	private static final float CORNER_MAX_TURN = 4;
 	/** With Baritone: this far off the line, walk back to it; and how far past an obstacle to look for room. */
 	private static final double RECENTRE_DISTANCE = 3, PASS_SEARCH = 48;
+	/**
+	 * Highway Snap: how far to your side a highway is snapped to; how many blocks either side of its line its floor is
+	 * looked for; and how far either way that floor may run before it counts as no edge (a crossing, an open plain).
+	 */
+	private static final double HIGHWAY_SNAP_RANGE = 8;
+	private static final int SNAP_SLACK = 3, SNAP_HALF_WIDTH = 12;
+	/**
+	 * The lane lent for this flight (see {@link Lent}), else null; and whether it's over: once you stand, at its stop or
+	 * for anything else that stopped the bounce (the lane is the other module's again then).
+	 */
+	private @Nullable Lent lent;
+	private boolean lentStarted, lentOver;
+	/** Route To: the route's legs (null when there's none), the one flown now, and whether its end has been reached. */
+	private @Nullable List<Highways.Leg> route;
+	private int leg;
+	private boolean arrived;
+	/** How near a leg's end you walk before turning onto the next. */
+	private static final double TURN_REACH = 1;
 	/** This far below the lane's height, standing, you've come off the highway. */
 	private static final double LANE_DROP = 1.5;
 	/** filling a hole: placing within this reach, and looking this far past the hole's edge for more of it. */
@@ -422,6 +497,8 @@ public class Recast extends GlideMode {
 	}
 
 	private @Nullable Round round;
+	/** Hops wait on the ground while you're faster than this (b/t), for a way round that only fits slower; NaN for none. */
+	private double roundSpeedCap = Double.NaN;
 	private BlockPos mining;
 	private int portalWait;
 	/** With Baritone: the job taking you past an obstacle (Elytra Fly's, shown in the Jobs window), while it runs. */
@@ -476,6 +553,9 @@ public class Recast extends GlideMode {
 		hopGround = 1;
 		hopStarted = false;
 		lane = Float.NaN;
+		route = null;
+		leg = 0;
+		arrived = false;
 		round = null;
 		rise = null;
 		lastPos = null;
@@ -587,9 +667,14 @@ public class Recast extends GlideMode {
 		if (!canGlide()) {
 			stand();
 			state = State.IDLE;
+			if (lent != null) lentOver = true;
 			return;
 		}
 		if (Float.isNaN(lane)) fixLine();
+		if (arrived || lentOver) {
+			stand();
+			return;
+		}
 		// Too hungry to sprint: the bounce's push forward is the sprint jump's, so it would only hop on the spot (and take
 		// that for stuck). It stops, says so, and goes on once you've eaten; eating, it bounces on meanwhile.
 		if (tooHungry()) {
@@ -598,6 +683,11 @@ public class Recast extends GlideMode {
 				return;
 			}
 			stand();
+			if (lent != null) {
+				state = State.BLOCKED;
+				lentOver = true;
+				return;
+			}
 			if (state != State.HUNGRY) status("Too hungry to sprint: bouncing goes on once you've eaten (Auto Eat does it for you)", true);
 			state = State.HUNGRY;
 			return;
@@ -611,7 +701,11 @@ public class Recast extends GlideMode {
 		if (lastPos != null) travelled += Math.hypot(pos.x - lastPos.x, pos.z - lastPos.z);
 		lastPos = pos;
 
-		double range = state == State.BOUNCING ? lookAhead() : Math.max(lookAhead(), terrain() ? TERRAIN_RESUME : RESUME_LOOK_AHEAD);
+		// A lent lane sets off without a bounce's worth of road clear: the module lending it checked what's ahead, and the
+		// bounce ends at its first stop, so there's no stopping for the same thing over and over. Once under way, a stop
+		// keeps what it's for in view as any does (braking, the look ahead shrinks with the speed).
+		boolean settingOff = lent != null && !lentStarted;
+		double range = state == State.BOUNCING || settingOff ? lookAhead() : Math.max(lookAhead(), terrain() ? TERRAIN_RESUME : RESUME_LOOK_AHEAD);
 		// Steering round needs to see what's ahead in time to ease across to it (seen sooner, stops still start as late).
 		if (state == State.BOUNCING && !terrain() && steerRound.get()) range = Math.max(range, ROUND_LOOK_AHEAD);
 		Obstruction ahead;
@@ -620,7 +714,13 @@ public class Recast extends GlideMode {
 		else if (!terrain() && mc.player.onGround() && offLane()) ahead = new Obstruction(Hazard.OFF_LANE, 0, List.of());
 		else ahead = terrain() ? scanTerrain(range) : scanAhead(range, Double.NaN, -0.2);
 		if (state == State.BOUNCING && !terrain() && steerRound.get()) ahead = steerRound(ahead, range);
-		else round = null;
+		else {
+			round = null;
+			roundSpeedCap = Double.NaN;
+		}
+		// A route's turn (or its end), or a lent lane's stop, is a stop like any other, nearer than what's past it.
+		Obstruction turn = terrain() ? null : lent != null ? lentStop(range) : routeTurn(range);
+		if (turn != null && (ahead == null || turn.distance() < ahead.distance())) ahead = turn;
 		// Seen far off, it isn't dealt with yet: the bounce goes on while a stop begun later would still end short of it.
 		// Whatever is past it is Baritone's to walk, the slow part, so the nearer it stops, the better.
 		// Chunks that come while you're still stopping for them: called off from the ground, at what speed the landing left.
@@ -652,6 +752,7 @@ public class Recast extends GlideMode {
 			state = State.BOUNCING;
 			warned = baritoneFailed = false;
 			progressCount = 0;
+			if (lent != null) lentStarted = true;
 		}
 		if (pauseTicks > 0) {
 			// The server rejected a move: let its correction land before bouncing on from there. A glide the server
@@ -664,7 +765,10 @@ public class Recast extends GlideMode {
 			return;
 		}
 		if (trackStuck()) return;
-		if (holdBackForStep()) {
+		// Slowing for a way round that only fits slower (see slowForRound): as for a step, the glide let go on the ground, so
+		// its friction takes the speed off in a tick or two (gliding, the ground doesn't slow you).
+		boolean slowing = mc.player.onGround() && mc.player.getDeltaMovement().horizontalDistance() > roundSpeedCap;
+		if (holdBackForStep() || slowing) {
 			// No jump this tick: the glide let go, you slide a little slower and a little nearer (see holdBackForStep).
 			spoofing = holdGlide = false;
 			letGo();
@@ -866,6 +970,14 @@ public class Recast extends GlideMode {
 				return;
 			}
 		}
+		if (lent != null && ahead.hazard() != Hazard.UNLOADED) {
+			// A lent lane: standing, at its stop or short of anything else, it's the other module's again. Chunks that
+			// haven't come are waited for, as ever.
+			stand();
+			state = State.BLOCKED;
+			lentOver = true;
+			return;
+		}
 		if (terrain()) {
 			// On terrain it only stops: you look another way, and it bounces on once that's clear.
 			stand();
@@ -920,6 +1032,11 @@ public class Recast extends GlideMode {
 				if (baritone) handOff(0, "Off the highway");
 				else blocked("Off the highway");
 			}
+			case TURN -> {
+				// A stop at speed ends up to a hop short: the rest on foot, then the turn.
+				if (ahead.distance() - STAND_OFF > TURN_REACH) walkToTurn();
+				else nextLeg();
+			}
 		}
 	}
 
@@ -949,7 +1066,7 @@ public class Recast extends GlideMode {
 	 */
 	private boolean stopsShortOf(Obstruction ahead) {
 		if (ahead.hazard() != Hazard.BLOCKS && ahead.hazard() != Hazard.HOLE && ahead.hazard() != Hazard.CEILING
-			&& ahead.hazard() != Hazard.UNLOADED) return false;
+			&& ahead.hazard() != Hazard.UNLOADED && ahead.hazard() != Hazard.TURN && ahead.hazard() != Hazard.END) return false;
 		List<Touchdown> downs = touchdowns(ahead.distance());
 		var p = mc.player;
 		int next = p.onGround() ? 1 : 0;
@@ -1432,19 +1549,206 @@ public class Recast extends GlideMode {
 		return terrain() ? mc.player.getYRot() : lane;
 	}
 
+	/** Whether it follows the ground where you look (Ground: Terrain); never on a lent lane. */
 	private boolean terrain() {
-		return ground.get() == Ground.TERRAIN;
+		return lent == null && ground.get() == Ground.TERRAIN;
+	}
+
+	/** Lends this flight a lane (see {@link Lent}), or takes it back (null); set before Elytra Fly turns on. */
+	void lend(@Nullable Lent lane) {
+		lent = lane;
+		lentStarted = lentOver = false;
+	}
+
+	@Nullable Lent lent() {
+		return lent;
+	}
+
+	/** Whether the lent lane's bounce is over: standing, at its stop or short of something else. */
+	boolean lentOver() {
+		return lentOver;
+	}
+
+	/** The lent lane's stop ahead within {@code range}, as something to stop short of; null when it's further off. */
+	private @Nullable Obstruction lentStop(double range) {
+		double left = lent.stopAt().getAsDouble() - along(mc.player.position());
+		return left > range ? null : new Obstruction(Hazard.END, Math.max(0, left), List.of());
 	}
 
 	/**
 	 * Fixes the lane: where you face, rounded as Snap says (the nearest highway direction by default), through the middle
-	 * of the block you're on (on a highway, diagonal or not, that's a line through the middle of its blocks).
+	 * of the block you're on (on a highway, diagonal or not, that's a line through the middle of its blocks). With
+	 * Highway Snap, beside or on one of 2b2t's highways that runs the way you face, down the middle of that one instead.
+	 * A lent lane is taken as it's given.
 	 */
 	private void fixLine() {
 		var p = mc.player;
+		if (lent != null) {
+			lane = Mth.wrapDegrees(lent.yaw());
+			lineOrigin = new Vec3(lent.origin().x, p.getY(), lent.origin().z);
+			return;
+		}
 		lane = Mth.wrapDegrees(fly.snap(p.getYRot()));
 		lineOrigin = new Vec3(p.getBlockX() + 0.5, p.getY(), p.getBlockZ() + 0.5);
+		if (highwaySnap.get() && !terrain() && Highways.here()) snapToHighway(p.getX(), p.getY(), p.getZ(), p.getYRot());
+		if (routing() && !terrain()) planRoute();
 		if (line.get() == Line.BETWEEN_BLOCKS) lineOrigin = lineOrigin.add(betweenBlocks(offLine(p.position()) >= 0 ? 1 : -1));
+	}
+
+	/**
+	 * Route To: the route over 2b2t's highways from where you are to where the network comes nearest the waypoint (see
+	 * {@link Highways#route}), round stretches reported blocked with Blocked Reports; its first leg becomes the lane.
+	 * Without the waypoint, off the network, or with no way there, the lane you face, and a word why.
+	 */
+	private void planRoute() {
+		route = null;
+		leg = 0;
+		arrived = false;
+		if (!Highways.here()) {
+			status("Route To: not on 2b2t's Nether highways, flying the lane you face", true);
+			return;
+		}
+		String name = routeTo.get().trim();
+		Waypoint waypoint = Myriad.maps().waypoint(name).orElse(null);
+		Vec3 to = waypoint == null ? null : Myriad.maps().positionHere(waypoint);
+		if (to == null) {
+			status("Route To: no waypoint called " + name + ", flying the lane you face", true);
+			return;
+		}
+		if (blockedReports.get()) Highways.Reports.refresh();
+		var p = mc.player;
+		List<Highways.Leg> legs = Highways.route(p.getX(), p.getZ(), to.x, to.z, HIGHWAY_SNAP_RANGE,
+			blockedReports.get() ? Highways.Reports.avoid() : Highways.Avoid.NOTHING);
+		if (legs == null) {
+			status("Route To: no highway beside you to start from, flying the lane you face", true);
+			return;
+		}
+		route = legs;
+		if (legs.isEmpty()) {
+			arrive();
+			return;
+		}
+		startLeg();
+	}
+
+	/**
+	 * The current leg as the lane: its way, down the middle of its highway's floor where it starts (see {@link #floorMiddle}).
+	 * What was worked out along the last lane (where its road ended, a way round, the hops' timing, progress and setbacks
+	 * on it) starts afresh, as when Recast is turned on.
+	 */
+	private void startLeg() {
+		Highways.Leg l = route.get(leg);
+		var p = mc.player;
+		if (leg > 0) {
+			roadEnds.clear();
+			round = null;
+			rise = null;
+			hopAir = HOP_TICKS - 1;
+			hopGround = 1;
+			hopStarted = false;
+			sinceStart = pauseTicks = progressCount = 0;
+			stuckAt = null;
+			forcedBlock = warned = baritoneFailed = stuckHandoff = false;
+			setbacks.clear();
+		}
+		lane = Mth.wrapDegrees(l.yaw());
+		Highways.Near at = new Highways.Near(l.stretch(), l.yaw(), l.fromX(), l.fromZ(), 0);
+		Vec3 middle = floorMiddle(at, p.getY());
+		lineOrigin = middle != null ? middle : new Vec3(l.fromX(), p.getY(), l.fromZ());
+		if (route.size() > 1) status("Route: leg " + (leg + 1) + " of " + route.size(), false);
+	}
+
+	/**
+	 * The current leg's end ahead within {@code range}, as something to stop at: set a little past the crossing, as a stop
+	 * ends short of what it's for, so it ends about on the crossing. Null when there's no route or it's further off.
+	 */
+	private @Nullable Obstruction routeTurn(double range) {
+		if (route == null || arrived || leg >= route.size()) return null;
+		Highways.Leg l = route.get(leg);
+		double left = along(new Vec3(l.toX(), 0, l.toZ())) - along(mc.player.position());
+		if (left > range) return null;
+		return new Obstruction(Hazard.TURN, Math.max(0, left + STAND_OFF), List.of());
+	}
+
+	/** Stopped short of a leg's end: walking on along the lane to it. */
+	private void walkToTurn() {
+		if (state == State.MINING) stopMining();
+		state = State.WALKING;
+		spoof(steeredYaw(), 0);
+		wantForward = true;
+	}
+
+	/** Stopped at a leg's end: the next leg becomes the lane (back onto it as for any lane), or the route's done. */
+	private void nextLeg() {
+		if (route == null) return;
+		stand();
+		if (++leg >= route.size()) {
+			arrive();
+			return;
+		}
+		startLeg();
+		state = State.IDLE;
+	}
+
+	/**
+	 * The route's end: wait there, or disconnect, as On Arrival says. Route To is emptied, a route being one trip: turned
+	 * on again later, Recast flies the lane you face, not back to the same waypoint.
+	 */
+	private void arrive() {
+		arrived = true;
+		stand();
+		state = State.BLOCKED;
+		routeTo.set(NO_ROUTE);
+		if (onArrival.get() == OnArrival.DISCONNECT) {
+			leave("Arrived");
+			return;
+		}
+		status("Route To: arrived, waiting here", false);
+	}
+
+	/**
+	 * Highway Snap: the highway within {@link #HIGHWAY_SNAP_RANGE} to your side that runs the way you face (see
+	 * {@link Highways}), its own floor found across its line, and the lane down the middle of that floor. Nothing changes
+	 * if there's no such highway, or no floor near its line (not built there, or not loaded).
+	 */
+	private void snapToHighway(double x, double feetY, double z, float yaw) {
+		Highways.Near near = Highways.near(x, z, yaw, HIGHWAY_SNAP_RANGE);
+		if (near == null) return;
+		Vec3 middle = floorMiddle(near, feetY);
+		if (middle == null) return;
+		lane = Mth.wrapDegrees(near.yaw());
+		lineOrigin = middle;
+	}
+
+	/**
+	 * The middle of the highway's floor across its line at your height: the run of blocks you could stand on across it
+	 * (between its rails, or a tunnel's walls), from the one nearest the network's line ({@link #SNAP_SLACK} either way
+	 * at most). Across is along z for one running along x or diagonally (as a diagonal's blocks are laid), along x for
+	 * one running along z. Of an even run's two middle blocks, the one nearer the network's line; where the floor goes
+	 * on past {@link #SNAP_HALF_WIDTH} either way (a crossing, an open plain), the block nearest the line itself.
+	 */
+	private @Nullable Vec3 floorMiddle(Highways.Near near, double feetY) {
+		Vec3 dir = Vec3.directionFromRotation(0, near.yaw());
+		boolean acrossX = Math.abs(dir.z) > 0.9;
+		int bx = Mth.floor(near.x()), bz = Mth.floor(near.z());
+		int start = Integer.MIN_VALUE;
+		for (int k = 0; k <= SNAP_SLACK && start == Integer.MIN_VALUE; k++) {
+			if (standableAcross(bx, bz, k, acrossX, feetY)) start = k;
+			else if (k > 0 && standableAcross(bx, bz, -k, acrossX, feetY)) start = -k;
+		}
+		if (start == Integer.MIN_VALUE) return null;
+		int lo = start, hi = start;
+		while (hi - start < SNAP_HALF_WIDTH && standableAcross(bx, bz, hi + 1, acrossX, feetY)) hi++;
+		while (start - lo < SNAP_HALF_WIDTH && standableAcross(bx, bz, lo - 1, acrossX, feetY)) lo--;
+		int cell;
+		if (hi - start >= SNAP_HALF_WIDTH || start - lo >= SNAP_HALF_WIDTH) cell = start;
+		else if ((lo + hi) % 2 == 0) cell = (lo + hi) / 2;
+		else cell = Math.abs(Math.floorDiv(lo + hi, 2)) <= Math.abs(Math.floorDiv(lo + hi, 2) + 1) ? Math.floorDiv(lo + hi, 2) : Math.floorDiv(lo + hi, 2) + 1;
+		return new Vec3((acrossX ? bx + cell : bx) + 0.5, feetY, (acrossX ? bz : bz + cell) + 0.5);
+	}
+
+	private boolean standableAcross(int bx, int bz, int k, boolean acrossX, double feetY) {
+		return standable(new Vec3((acrossX ? bx + k : bx) + 0.5, feetY, (acrossX ? bz : bz + k) + 0.5), STAND_HEIGHT);
 	}
 
 	/**
@@ -1472,6 +1776,7 @@ public class Recast extends GlideMode {
 	 * you are, or what's ahead is dealt with as usual. Returns what's still to be dealt with.
 	 */
 	private @Nullable Obstruction steerRound(@Nullable Obstruction ahead, double range) {
+		roundSpeedCap = Double.NaN;
 		double a = along(mc.player.position()), speed = Math.max(0.5, mc.player.getDeltaMovement().horizontalDistance());
 		if (round != null && a >= round.end()) round = null;
 		// Round a low ceiling only where a hook flies the hops: Recast's own walk under it, which is flagged less.
@@ -1494,7 +1799,30 @@ public class Recast extends GlideMode {
 		}
 		if (!roundable) return ahead;
 		round = planRound(ahead, range, speed);
+		if (round == null) slowForRound(ahead, range, speed);
 		return round != null ? null : ahead;
+	}
+
+	/**
+	 * No way round at this speed, but one at a slower one (a diagonal's moves go axis by axis, so the faster, the further
+	 * the hitbox's corner swings out towards the rails): the hops wait on the ground while you're faster than that, as
+	 * long as a stop begun later still ends short of it, so it's steered round instead of stopped for.
+	 */
+	private void slowForRound(Obstruction ahead, double range, double speed) {
+		// Not with No Durability: letting the glide go at a landing mid-bounce was set back there, again and again, until
+		// it counted as stuck (test server); it stops for it as before.
+		if (chestSwaps()) return;
+		// One fits at this speed, it's only early: it's planned once it's time to ease out to it. Not on a diagonal: from
+		// afar one can seem to fit and then not (its rails are staircases, met at another step nearer), and slowing then
+		// is too late (it can only start at a landing).
+		Vec3 dir = laneDir();
+		boolean diagonal = Math.abs(dir.x) > 0.01 && Math.abs(dir.z) > 0.01;
+		if (!diagonal && planRound(ahead, range, speed, true) != null) return;
+		for (double slower : new double[]{speed * ROUND_SLOWER, Math.max(ROUND_SLOWEST, speed * ROUND_SLOWER * ROUND_SLOWER)}) {
+			if (slower >= speed || planRound(ahead, range, slower, true) == null) continue;
+			roundSpeedCap = slower;
+			return;
+		}
 	}
 
 	/**
@@ -1503,6 +1831,11 @@ public class Recast extends GlideMode {
 	 * {@link #roundClear}), with something to land on and room to jump where the hops beside it come down.
 	 */
 	private @Nullable Round planRound(Obstruction ahead, double range, double speed) {
+		return planRound(ahead, range, speed, false);
+	}
+
+	/** As above; {@code anyTime}: whether one would fit at all, not only once it's time to ease out to it. */
+	private @Nullable Round planRound(Obstruction ahead, double range, double speed, boolean anyTime) {
 		Vec3 pos = mc.player.position();
 		double a = along(pos), off = offLine(pos), near = a + ahead.distance(), far = obstacleEnd(ahead), top = ahead.hazard() == Hazard.CEILING ? JUMP_TOP : STAND_HEIGHT;
 		double margin = (speed > ROUND_FAST ? ROUND_PLAN_ROOM : 0) + (ahead.hazard() == Hazard.CEILING ? ROUND_CEILING_MARGIN : roundMargin(speed));
@@ -1520,7 +1853,7 @@ public class Recast extends GlideMode {
 			// Cheapest first, for most sides end here: the stretch it takes up, at this side.
 			if (blockedBeside(ahead, s - off, near - a, far - a, top, margin)) continue;
 			// The nearest side that could do: nothing more to work out until it's nearly time to ease out to it, or to stop.
-			if (!sideFound && ahead.distance() > Math.max(easeLength(s - off, speed) + ROUND_PLAN_EARLY * speed, speed * ROUND_STOP_TICKS + UNLOADED_STAND_OFF)) return null;
+			if (!anyTime && !sideFound && ahead.distance() > Math.max(easeLength(s - off, speed) + ROUND_PLAN_EARLY * speed, speed * ROUND_STOP_TICKS + UNLOADED_STAND_OFF)) return null;
 			sideFound = true;
 			// Sides next to each other pass or fail together: a few, well apart, get the full look.
 			for (int i = 0; i < tries; i++) if (Math.abs(s - tried[i]) < ROUND_TRY_STEP) continue sides;

@@ -70,6 +70,8 @@ loom {
 			// The Grim test server is set up like 2b2t's (tools/grim-test/start.sh), so the client clicks there as on 2b2t.
 			// -Pstrict (with ./start.sh --strict) for current Grim's rules.
 			property("myriad.noInputRuleHosts", project.hasProperty("strict") ? "" : "localhost,127.0.0.1")
+			// Recast's Highway Snap treats the test server as 2b2t's Nether network (its highways are built in the overworld).
+			property("myriad.highwayHosts", "localhost,127.0.0.1")
 		}
 		// -PlongTests: the tests that take many minutes (skipped otherwise).
 		configureEach {

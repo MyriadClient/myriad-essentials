@@ -14,13 +14,21 @@ public final class ElytraFlight {
 
 	/** The type flying, or null. */
 	private static ElytraMode flying() {
-		ElytraFly m = Modules.active(ElytraFly.class);
-		return m != null ? m.flying() : null;
+		ElytraFly m = Modules.get(ElytraFly.class);
+		return m != null && flies(m) ? m.flying() : null;
 	}
 
-	/** Whether Elytra Fly is on: its types run their own swapping, and Elytra Tweaks's for you stands down. */
+	/**
+	 * Whether Elytra Fly is on, or flying a bounce another module asked for with it off (see ElytraFly#bounceAlong): its
+	 * types run their own swapping, and Elytra Tweaks's for you stands down.
+	 */
 	public static boolean flightModuleOn() {
-		return Modules.active(ElytraFly.class) != null;
+		ElytraFly m = Modules.get(ElytraFly.class);
+		return m != null && flies(m);
+	}
+
+	private static boolean flies(ElytraFly m) {
+		return Modules.active(ElytraFly.class) != null || m.lending();
 	}
 
 	/** Whether Recast is bouncing: it lets the glide drop and opens it again itself, every hop. */
