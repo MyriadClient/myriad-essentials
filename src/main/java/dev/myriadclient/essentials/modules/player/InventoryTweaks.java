@@ -79,6 +79,9 @@ import java.util.concurrent.CompletableFuture;
  * evenly among the slots holding it. Vanilla's own drags (spreading a stack, one item per slot) are left alone. Every
  * click goes through the screen as yours would, and only while the server takes clicks (not while you walk on Grim): a
  * multi-click move is never left half done. Applied by this addon's AbstractContainerScreenMixin.
+ * <p>
+ * Better Beacons lets a beacon's screen (Minecraft's or core's themed one, which only redraws its buttons) pick any
+ * primary power at any pyramid level (BeaconPowerButtonMixin); the confirm button sends what it always does.
  */
 public class InventoryTweaks extends Module {
 	private final BoolSetting shulkers = sgGeneral.bool("Instant Shulker").description("Mod + right-click a shulker box in your inventory, or in a chest you have open, "
@@ -104,6 +107,8 @@ public class InventoryTweaks extends Module {
 	private final BoolSetting boxGrid = sgGeneral.bool("Box Grid").description("With a chest open, show what every shulker box in it holds, in "
 		+ "panels beside and below the window (hover for tooltips, the wheel scrolls them a row at a time). Click one to put that box down and "
 		+ "give it a tab on the swap bar, as Mod + right-click does.").defaultValue(true).build();
+	private final BoolSetting betterBeacons = sgGeneral.bool("Better Beacons").description("Offer all six primary powers in a beacon at any pyramid "
+		+ "level. 2b2t and other Paper 1.21 servers take them; newer servers kick you for it, so it stays off in singleplayer.").build();
 
 	private final SettingGroup sgMouse = settings.group("Mouse");
 	private final BoolSetting shiftDrag = sgMouse.bool("Shift Drag").description("Hold Shift and drag with the left button to shift-click every slot you pass.")
@@ -268,6 +273,17 @@ public class InventoryTweaks extends Module {
 	private void onClick(ContainerScreenEvent.Click e) {
 		// (Taken already by someone else's handler.)
 		if (!e.isCancelled() && onSlotClick(e.slot(), e.button(), e.input())) e.cancel();
+	}
+
+	/**
+	 * Whether a beacon's screen offers every primary power at any pyramid level, from BeaconPowerButtonMixin. Paper (1.21,
+	 * as on 2b2t) takes any of the six as long as there's payment and doesn't check the pyramid; Minecraft's newer servers
+	 * do, and kick you for a power above it, so never in singleplayer. Secondaries stay vanilla's (Regeneration, or the
+	 * primary again for level II, on a full pyramid): Paper drops any other, and applies none below a full pyramid.
+	 */
+	public static boolean allPrimaryPowers() {
+		InventoryTweaks m = Modules.active(InventoryTweaks.class);
+		return m != null && m.betterBeacons.get() && !mc.isLocalServer();
 	}
 
 	/** Whether {@code x, y} is on the Box Grid (a click there isn't outside the window). */
