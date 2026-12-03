@@ -1,5 +1,6 @@
 package dev.myriadclient.essentials.modules.render;
 
+import com.google.gson.JsonPrimitive;
 import dev.myriadclient.api.Myriad;
 import dev.myriadclient.api.event.Subscribe;
 import dev.myriadclient.api.event.events.BlockRenderEvent;
@@ -8,7 +9,9 @@ import dev.myriadclient.api.module.Module;
 import dev.myriadclient.api.module.Modules;
 import dev.myriadclient.api.module.Tags;
 import dev.myriadclient.api.setting.BoolSetting;
+import dev.myriadclient.api.setting.EnumSetting;
 import dev.myriadclient.api.setting.RegistryListSetting;
+import dev.myriadclient.api.setting.SavedSettings;
 import dev.myriadclient.api.setting.SettingGroup;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -23,6 +26,11 @@ import java.util.function.Function;
 public class NoRender extends Module {
 	/** Where fog starts with Fog hidden: never reached. Start and end must differ, or the fog shader divides by zero. */
 	public static final float FOG_FAR = 1_000_000f;
+
+	/** What happens to boss bars. */
+	public enum BossBars {
+		SHOW, STACK, HIDE
+	}
 
 	private final SettingGroup sgOverlays = settings.group("Overlays");
 	public final BoolSetting hurtCam = sgGeneral.bool("Hurt Camera").description("No camera shake when you take damage.").defaultValue(true).build();
@@ -46,7 +54,8 @@ public class NoRender extends Module {
 		.defaultValue(true).build();
 
 	private final SettingGroup sgHud = settings.group("HUD");
-	public final BoolSetting bossBar = sgHud.bool("Boss Bar").description("No boss health bars at the top of the screen.").build();
+	private final EnumSetting<BossBars> bossBar = sgHud.oneOf("Boss Bar", BossBars.SHOW).description("The boss health bars at the top of the screen. "
+		+ "Stack: ones that look the same drawn once with a count (Wither x2), at the lowest health among them. Hide: none.").build();
 	public final BoolSetting statusEffects = sgHud.bool("Status Effects").description("No potion icons in the top right.").build();
 	public final BoolSetting xpBar = sgHud.bool("XP Bar").description("No experience bar or level above the hotbar.").build();
 	public final BoolSetting itemName = sgHud.bool("Item Name").description("No item name above the hotbar when switching.").build();
@@ -73,6 +82,25 @@ public class NoRender extends Module {
 
 	public NoRender() {
 		super(Tags.RENDER, "No Render", "Hides distracting effects, overlays and things.");
+	}
+
+	/** 2: Boss Bar became a choice (show, stack or hide); hidden became Hide. */
+	@Override
+	public int settingsVersion() {
+		return 2;
+	}
+
+	@Override
+	protected void migrateSettings(int fromVersion, SavedSettings saved) {
+		if (fromVersion > 1) return;
+		saved.map("HUD", "Boss Bar", v -> v.isJsonPrimitive() && v.getAsJsonPrimitive().isBoolean()
+			? new JsonPrimitive(v.getAsBoolean() ? "HIDE" : "SHOW") : v);
+	}
+
+	/** What happens to boss bars: Show while No Render is off. Read by BossHealthOverlayMixin. */
+	public static BossBars bossBars() {
+		NoRender m = Modules.active(NoRender.class);
+		return m == null ? BossBars.SHOW : m.bossBar.get();
 	}
 
 	/**
