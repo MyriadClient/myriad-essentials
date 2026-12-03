@@ -32,7 +32,8 @@ import net.minecraft.world.phys.Vec3;
  * before it (with a little slack for skipped ticks), capped at 1.7 blocks a tick; anything inside passes. Vanilla's push
  * only ever approaches 1.7 blocks a tick along your look, and takes a while to get there. With Rocket Boost, every
  * tick a rocket is attached you move as far along your look as that window allows (a little inside it): full speed at
- * once, and since the cap is per axis, faster when you fly diagonally. Looking level holds your height. Every
+ * once, exactly where you look, and since the cap is per axis, faster the nearer a diagonal you fly. Looking level
+ * holds your height. Every
  * movement packet carries your rotation meanwhile, so the look before is exactly the one sent last tick. Applied
  * through core's {@link GlideEvent}, after vanilla's glide is worked out.
  */
@@ -45,6 +46,8 @@ public class RocketBoost extends Module {
 	private static final int SETTLE_TICKS = 5;
 	/** A target speed beyond any rocket's, so the clamp alone decides how fast. */
 	private static final double REACH = 10;
+	/** A look this close to square with an axis leaves that axis out of the heading's limit. */
+	private static final double AXIS_EPS = 1e-4;
 
 	/** The player's position a tick ago while gliding: the movement Grim's prediction starts from. */
 	private Vec3 prevTickPos;
@@ -112,12 +115,21 @@ public class RocketBoost extends Module {
 		Vec3 aim = MathUtil.direction(p.getYRot(), p.getXRot());
 		Vec3 prevAim = MathUtil.direction(Myriad.rotations().serverYaw(), Myriad.rotations().serverPitch());
 		Vec3 coast = vanillaGlide(p, carried, aim, p.getXRot());
-		// Reach for far past any speed along the aim, then pull back into what Grim allows on each axis.
-		Vec3 far = aim.scale(REACH);
+		double loX = allowed(aim.x, prevAim.x, carried.x, coast.x, false), hiX = allowed(aim.x, prevAim.x, carried.x, coast.x, true);
+		double loZ = allowed(aim.z, prevAim.z, carried.z, coast.z, false), hiZ = allowed(aim.z, prevAim.z, carried.z, coast.z, true);
+		// Along the look, as far as the first axis to reach its edge allows: filled axis by axis, the minor axis would
+		// get up to twice its share (the window is about twice your look on each axis) and bend you toward a diagonal.
+		double along = REACH;
+		if (aim.x > AXIS_EPS) along = Math.min(along, hiX / aim.x);
+		else if (aim.x < -AXIS_EPS) along = Math.min(along, loX / aim.x);
+		if (aim.z > AXIS_EPS) along = Math.min(along, hiZ / aim.z);
+		else if (aim.z < -AXIS_EPS) along = Math.min(along, loZ / aim.z);
+		along = Math.max(0, along);
+		// Height on its own: looking level holds it; it doesn't bend your heading.
 		Vec3 pushed = new Vec3(
-			Math.clamp(far.x, allowed(aim.x, prevAim.x, carried.x, coast.x, false), allowed(aim.x, prevAim.x, carried.x, coast.x, true)),
-			Math.clamp(far.y, allowed(aim.y, prevAim.y, carried.y, coast.y, false), allowed(aim.y, prevAim.y, carried.y, coast.y, true)),
-			Math.clamp(far.z, allowed(aim.z, prevAim.z, carried.z, coast.z, false), allowed(aim.z, prevAim.z, carried.z, coast.z, true)));
+			Math.clamp(aim.x * along, loX, hiX),
+			Math.clamp(aim.y * REACH, allowed(aim.y, prevAim.y, carried.y, coast.y, false), allowed(aim.y, prevAim.y, carried.y, coast.y, true)),
+			Math.clamp(aim.z * along, loZ, hiZ));
 		// Vanilla's push is always allowed too; only take over where this goes further along the aim.
 		return pushed.dot(aim) > vanilla.dot(aim) ? pushed : vanilla;
 	}
