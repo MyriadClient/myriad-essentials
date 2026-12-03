@@ -3,6 +3,55 @@
 Myriad Essentials is versioned on its own, apart from [Myriad](https://github.com/MyriadClient/myriad-core) core. Each
 release says which core it needs (`myriad_version` in `gradle.properties`, the `depends` in `fabric.mod.json`).
 
+## 2.11.0
+
+Needs Myriad 2.18.0, for Minecraft 26.3.
+
+- **Highway Builder** (World), a new module that paves or digs a highway as you go along it.
+  - **Pave** lays a floor of Block (obsidian by default), Width wide, with a rail each side. **Dig** clears the tunnel,
+    Height high, and fills holes in its floor with Filler.
+  - On 2b2t's Nether highways it follows the highway you start on, axis or diagonal, and leaves the rails off where
+    another highway crosses.
+  - Lava beside, over or in the way is walled off before anything holding it back is broken.
+  - **Walk** goes on along the highway by itself as the way ahead is done. **Throw Out Junk** throws out netherrack you
+    won't need once your inventory is nearly full.
+  - **Restock** when Block, Filler or your last pickaxe runs out: from the shulker boxes you carry, from ender chests
+    you carry, put down and broken into obsidian (Keep Ender Chests leaves you some), or from shulker boxes in your ender
+    chest.
+  - **Bounce** (on by default): where the highway ahead is already finished for Bounce After blocks, Elytra Fly's
+    Recast bounces you down it and building starts again where it stops. Needs an elytra: worn, or carried with Elytra
+    Tweaks' No Durability. Elytra Fly stays off meanwhile.
+  - Show Plan outlines what's about to be placed, what's waiting, and what's stuck. It runs as a job (Jobs window).
+- **Recast on 2b2t's Nether highways**, as netherhighways.org maps them:
+  - **Highway Snap** (on by default): turned on beside or on a highway that runs the way you face, the lane goes down
+    the middle of it. Off, the lane goes through the block you stand on, as before.
+  - **Route To**: pick one of your Xaero's Minimap waypoints and Recast flies there over the network, turning at its
+    crossings, as far as where the network comes nearest. An Overworld waypoint counts where it is in the Nether.
+    **On Arrival** waits there or disconnects; Route To goes back to None once you arrive.
+  - **Blocked Reports** (off by default) routes round stretches the map reports blocked. It asks netherhighways.org when
+    a route is planned, at most every five minutes.
+  - **Steer Round** slows down to a way round that only fits at a lower speed, instead of stopping for it (not with No
+    Durability).
+- **Notifier** (Render), a new module that tells you in chat:
+  - **Totem Pops:** other players' pops, one line per player that counts up, and how many they'd popped when they die.
+  - **Visual Range:** what comes into view or leaves it (players by default), with a sound if you like.
+  - **Pearls:** where an ender pearl landed, whose it was and how far from you.
+- **Camera Tweaks** (Render), a new module that sets the third-person camera's distance and lets it pass through
+  blocks. Mod + scroll moves it.
+- **Server Spoof** (Player), a new module that shows servers a plain Fabric client from your next join: the "fabric"
+  brand and only Fabric API's channels. Your other mods' server features (Xaero's map sync, Servux, voice chat) stop
+  working meanwhile. **Vanilla** shows no mods at all, for servers that turn Fabric clients away.
+- **Chat: Joins/Leaves** adds `[+] name` and `[-] name` lines as players join and leave. It leaves out the whole list
+  a server sends as you join (or as 2b2t's queue hands you on), and sums up a flood in one line.
+- **No Render: Boss Bar** is now Show, Stack or Hide. Stack draws bars that look the same once, with a count (Wither
+  x2). If you had boss bars hidden, they stay hidden.
+- **Inventory Tweaks: Better Beacons** (off by default) offers all six primary beacon powers at any pyramid level, as
+  2b2t and other Paper 1.21 servers take them. Newer servers kick for it, so it never applies in singleplayer.
+- **Nametags: Item Frames** tags each item frame with what it holds. With Group on, frames close together (a map wall)
+  share one tag, a row per item with how many.
+- **Rocket Boost** flies exactly where you look. It used to bend toward the nearest diagonal.
+- **Junk Dropper** no longer swings your hand on screen for every throw.
+
 ## 2.10.0
 
 Needs Myriad 2.17.0, for Minecraft 26.3.
