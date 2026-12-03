@@ -7,7 +7,6 @@ import dev.myriadclient.api.event.events.MouseScrollEvent;
 import dev.myriadclient.api.event.events.TickEvent;
 import dev.myriadclient.api.event.events.WorldEvent;
 import dev.myriadclient.api.module.Module;
-import dev.myriadclient.api.module.Modules;
 import dev.myriadclient.api.module.Tags;
 import dev.myriadclient.api.setting.BoolSetting;
 import dev.myriadclient.api.setting.EnumSetting;
@@ -25,9 +24,6 @@ public class FreeLook extends Module {
 
 	/** Vanilla's third-person distance, where each use starts. */
 	private static final float START_DISTANCE = 4;
-	private static final float MIN_DISTANCE = 1, MAX_DISTANCE = 30;
-	/** How much one scroll notch moves the camera: a ratio, so it feels the same near and far. */
-	private static final float SCROLL_STEP = 1.15f;
 
 	private final EnumSetting<View> view = sgGeneral.oneOf("View", View.BEHIND).description("Which third-person view to use.").build();
 	private final BoolSetting snapBack = sgGeneral.bool("Snap Back").description("Return to your previous perspective when turned off.").defaultValue(true).build();
@@ -36,9 +32,8 @@ public class FreeLook extends Module {
 	private CameraType previous;
 	/** Whether yaw, pitch and the camera are taken from the player of this world (not yet when turned on outside one). */
 	private boolean anchored;
-	/** Where scrolling has put the camera, and where it is now, easing towards it. */
-	private float targetDistance = START_DISTANCE, distance = START_DISTANCE;
-	private long lastFrameNanos;
+	/** Where scrolling has put the camera, always through blocks (nothing shortens it); applied by CameraMixin. */
+	final CameraDistance camera = new CameraDistance(START_DISTANCE, () -> true);
 
 	public FreeLook() {
 		super(Tags.RENDER, "Free Look", "Orbits the camera without turning your player; scroll to move it nearer or further.");
@@ -47,8 +42,7 @@ public class FreeLook extends Module {
 
 	@Override
 	protected void onEnable() {
-		targetDistance = distance = START_DISTANCE;
-		lastFrameNanos = System.nanoTime();
+		camera.reset(START_DISTANCE);
 		anchored = false;
 		anchor();
 	}
@@ -98,7 +92,7 @@ public class FreeLook extends Module {
 	@Subscribe
 	private void onScroll(MouseScrollEvent e) {
 		if (mc.gui.screen() != null || e.vertical() == 0) return;
-		targetDistance = Mth.clamp(e.vertical() > 0 ? targetDistance / SCROLL_STEP : targetDistance * SCROLL_STEP, MIN_DISTANCE, MAX_DISTANCE);
+		camera.scroll(e.vertical());
 		e.cancel();
 	}
 
@@ -115,22 +109,5 @@ public class FreeLook extends Module {
 	private void onPosition(CameraEvent.Position e) {
 		if (!inGame() || mc.getCameraEntity() != mc.player || mc.options.getCameraType().isFirstPerson()) return;
 		e.y = Mth.lerp(e.tickDelta(), mc.player.yo, mc.player.getY()) + mc.player.getBbHeight() * 0.5;
-	}
-
-	/** Whether the third-person camera's distance is this module's (see {@link #distance()}). */
-	public static boolean active() {
-		FreeLook m = Modules.get(FreeLook.class);
-		return m != null && m.isEnabled();
-	}
-
-	/** How far the third-person camera backs off while {@link #active()}, through blocks (nothing shortens it). */
-	public static float distance() {
-		FreeLook m = Modules.get(FreeLook.class);
-		long now = System.nanoTime();
-		float seconds = Math.min(0.1f, (now - m.lastFrameNanos) / 1e9f);
-		m.lastFrameNanos = now;
-		// Eases in about a tenth of a second, whatever the frame rate.
-		m.distance += (m.targetDistance - m.distance) * (1 - (float) Math.exp(-seconds * 20));
-		return m.distance;
 	}
 }
