@@ -27,8 +27,8 @@ import dev.myriadclient.api.setting.BoolSetting;
  * without timing a double jump.</li>
  * </ul>
  * <p>
- * It works for whoever flies: {@link ElytraFly}, whose types ask it through {@link #behaviourFor}, and with When You
- * Fly, you (rockets, Rocket Boost). Put it in a control panel with Elytra Fly for a flight that keeps the elytra, or
+ * It works for whoever flies: {@link ElytraFly}, whose types ask it through {@link #behaviourFor}, and you (rockets,
+ * Rocket Boost). Put it in a control panel with Elytra Fly for a flight that keeps the elytra, or
  * leave it off to let it wear.
  * <p>
  * For addon developers: {@link #BEHAVIOUR} decides, per flight and per server, whether it swaps and how. Its caller

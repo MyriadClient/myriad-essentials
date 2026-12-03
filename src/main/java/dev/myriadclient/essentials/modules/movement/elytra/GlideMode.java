@@ -22,7 +22,7 @@ import net.minecraft.world.item.ItemStack;
  * and the flight physics (the camera stays yours), opening the elytra the way vanilla does, {@link ElytraTweaks} (core's
  * {@link NoDurability}, which also catches a glide dropped in mid-air) while that module is on, and <b>Preserve</b>:
  * elytras worn down to it are put aside, the freshest other one going on (in mid-air too). While it flies, Elytra
- * Swap's own swapping (for when you fly yourself) stands down.
+ * Tweaks' own swapping (for when you fly yourself) stands down.
  */
 public abstract class GlideMode extends ElytraMode implements Elytra.Pilot {
 	/** Flying with {@link #spoof}'s rotation this tick. */
