@@ -3,6 +3,23 @@
 Myriad Essentials is versioned on its own, apart from [Myriad](https://github.com/MyriadClient/myriad-core) core. Each
 release says which core it needs (`myriad_version` in `gradle.properties`, the `depends` in `fabric.mod.json`).
 
+## 2.12.0
+
+Needs Myriad 2.19.0, for Minecraft 26.3.
+
+- **Reach as Grim measures it**, from lower eyes too (Myriad 2.19.0): blocks and mobs below you are in reach from
+  further away.
+  - **Nuker** and **Packet Mine** mine blocks on your floor's level about 0.3 further out, and lower ones about 0.6
+    further.
+  - **Highway Builder** paves and digs further ahead before walking on, and **Scaffold**, **Printer** and the other
+    building modules place further below you.
+  - **Kill Aura** hits mobs below you from further away, aiming from the eyes that reach.
+  - **Auto Craft**, **Auto Rename**, **Villager Roller**, **Auto Trader** and the Printer's restocking find tables,
+    anvils, lecterns, chests and villagers in reach the same way.
+- **Highway Builder** (with Myriad 2.19.0's fixes): it no longer goes on building in mid-air while it bounces, nor while
+  it restocks, which could leave a restock from your ender chest finding nothing. A rail is never clicked into the
+  space of a block it's breaking.
+
 ## 2.11.0
 
 Needs Myriad 2.18.0, for Minecraft 26.3.
