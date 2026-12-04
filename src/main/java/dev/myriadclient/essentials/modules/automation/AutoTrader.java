@@ -24,6 +24,7 @@ import dev.myriadclient.api.service.Rotations;
 import dev.myriadclient.api.setting.ActionSetting;
 import dev.myriadclient.api.setting.IntSetting;
 import dev.myriadclient.api.setting.RegistrySetting;
+import dev.myriadclient.api.util.MathUtil;
 import dev.myriadclient.essentials.util.NamedChoiceSetting;
 import dev.myriadclient.essentials.util.VillagerTrades;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -407,7 +408,7 @@ public class AutoTrader extends Module {
 	 */
 	private void toChest(@Nullable BlockPos pos, String name, Step next) {
 		// As far as the open reaches (the server's reach), not Reach's.
-		Walk w = pos == null ? Walk.FAILED : reach(pos, Reach.canReach(pos, Placement.Options.forServer().range()));
+		Walk w = pos == null ? Walk.FAILED : reach(pos, Reach.canReachOutlineFromAnyEyes(pos, Placement.Options.forServer().range()));
 		if (w == Walk.THERE) go(next);
 		else if (w == Walk.FAILED) {
 			if (pos != null && Baritone.isAvailable()) idle("Couldn't get to the " + name + ": trying again soon");
@@ -442,9 +443,9 @@ public class AutoTrader extends Module {
 					go(Step.PICK);
 					return;
 				}
-				// Its hitbox within the server's reach for entities (3 blocks in survival), as the server measures a use.
+				// Its hitbox within reach for entities (3 blocks in survival), as Grim measures a use (from lower eyes too).
 				double r = mc.player.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE);
-				Walk w = reach(villager.blockPosition(), villager.getBoundingBox().distanceToSqr(Reach.eyes()) <= r * r);
+				Walk w = reach(villager.blockPosition(), Reach.eyesFor(villager, r) != null);
 				if (w == Walk.THERE) go(Step.LOOK);
 				else if (w == Walk.FAILED) skipVillager();
 			}
@@ -853,8 +854,11 @@ public class AutoTrader extends Module {
 			return;
 		}
 		Villager v = villager;
-		Vec3 at = v.getBoundingBox().getCenter();
-		Vec3 d = at.subtract(mc.player.getEyePosition());
+		// From the eyes that reach it (Grim measures a use from lower eyes too), at its nearest point, kept inside the box.
+		Vec3 eyes = Reach.eyesFor(v, mc.player.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE));
+		if (eyes == null) eyes = mc.player.getEyePosition();
+		Vec3 at = MathUtil.closestPoint(v.getBoundingBox().deflate(0.15), eyes);
+		Vec3 d = at.subtract(eyes);
 		float yaw = (float) Math.toDegrees(Math.atan2(-d.x, d.z));
 		float pitch = (float) -Math.toDegrees(Math.atan2(d.y, d.horizontalDistance()));
 		offers = null;

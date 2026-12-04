@@ -269,7 +269,7 @@ public class VillagerRoller extends Module {
 		BlockPos best = null;
 		double bestDist = Double.MAX_VALUE;
 		for (BlockPos p : BlockPos.betweenClosed(at.offset(-4, -2, -4), at.offset(4, 2, 4))) {
-			if (!mc.level.getBlockState(p).is(Blocks.LECTERN) || !Reach.canReach(p)) continue;
+			if (!mc.level.getBlockState(p).is(Blocks.LECTERN) || !Reach.canReachOutlineFromAnyEyes(p, Reach.blockRange())) continue;
 			double d = p.distSqr(at);
 			if (d < bestDist) {
 				bestDist = d;

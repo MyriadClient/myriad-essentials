@@ -185,12 +185,13 @@ public class AutoRename extends Module {
 		double range = Reach.blockRange();
 		Vec3 eyes = Reach.eyes();
 		BlockPos center = BlockPos.containing(eyes);
-		int r = (int) Math.ceil(range);
+		// As far down as the lowest eyes Grim measures from reach.
+		int r = (int) Math.ceil(range) + 2;
 		BlockPos best = null;
 		double bestDist = Double.MAX_VALUE;
 		for (BlockPos p : BlockPos.betweenClosed(center.offset(-r, -r, -r), center.offset(r, r, r))) {
-			// Within the server's reach, as the open measures (Reach may stretch yours past it).
-			if (!mc.level.getBlockState(p).is(BlockTags.ANVIL) || !Reach.canReach(p, Placement.Options.forServer().range())) continue;
+			// Within the server's reach, as the open measures (Reach may stretch yours past it), from any eyes Grim allows.
+			if (!mc.level.getBlockState(p).is(BlockTags.ANVIL) || !Reach.canReachOutlineFromAnyEyes(p, Placement.Options.forServer().range())) continue;
 			double d = Vec3.atCenterOf(p).distanceToSqr(eyes);
 			if (d < bestDist) {
 				bestDist = d;

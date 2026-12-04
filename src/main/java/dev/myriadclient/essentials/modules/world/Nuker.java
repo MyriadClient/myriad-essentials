@@ -139,8 +139,9 @@ public class Nuker extends Module {
 		Breaking.Options options = options();
 		Vec3 eyes = Reach.eyes();
 		double reach = options.range();
-		// Nearest first (the sphere's order); under sand or gravel that's itself to go, only once that's gone.
-		List<BlockPos> wanted = Positions.sphere(eyes, reach + 0.87, p -> !refused.containsKey(p) && wanted(p, reach) && !(falls(p.above()) && wanted(p.above(), reach)));
+		// Nearest first (the sphere's order); under sand or gravel that's itself to go, only once that's gone. Block centres
+		// as far as a block's near side reaches from the lowest eyes Grim measures from too.
+		List<BlockPos> wanted = Positions.sphere(eyes, reach + 2.1, p -> !refused.containsKey(p) && wanted(p, reach) && !(falls(p.above()) && wanted(p.above(), reach)));
 		if (wanted.size() > QUEUED) wanted = new ArrayList<>(wanted.subList(0, QUEUED));
 
 		// What's no longer wanted (out of range, behind you, filtered) and hasn't started is dropped.
@@ -161,7 +162,7 @@ public class Nuker extends Module {
 	private void watch(Breaking.Attempt a, Block block) {
 		a.result().thenAccept(broken -> {
 			if (broken || cancelling || !isEnabled() || mc.level == null) return;
-			if (mc.level.getBlockState(a.pos()).is(block) && Reach.canReachOutline(a.pos(), options().range())) {
+			if (mc.level.getBlockState(a.pos()).is(block) && Reach.canReachOutlineFromAnyEyes(a.pos(), options().range())) {
 				refused.put(a.pos(), Ticks.current() + REFUSED_TICKS);
 			}
 		});
@@ -176,7 +177,7 @@ public class Nuker extends Module {
 		BlockState state = mc.level.getBlockState(p);
 		// Water or lava itself isn't mined; a waterlogged block is (BlockInfo.canBreak counts it out).
 		if (state.isAir() || state.getBlock() instanceof LiquidBlock || BlockInfo.isUnbreakable(state)) return false;
-		if (!Reach.canReachOutline(p, reach)) return false;
+		if (!Reach.canReachOutlineFromAnyEyes(p, reach)) return false;
 		if (!belowAllowed() && p.getY() < mc.player.getBlockY()) return false;
 		if (aheadOnly.get() && !ahead(p)) return false;
 		switch (filter.get()) {

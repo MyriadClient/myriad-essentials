@@ -136,8 +136,10 @@ public class KillAura extends Module {
 		if (!armed(near != null, t != null) || t == null) return;
 		target = t;
 
-		// Aimed from where you stand: Grim measures the hit from there.
-		Vec3 eyes = mc.player.getEyePosition();
+		// Aimed from where you stand: Grim measures the hit from there, from your eyes or, for one only they reach, from
+		// lower ones it can't rule out (it can't tell your pose).
+		Vec3 eyes = Reach.eyesFor(t, range);
+		if (eyes == null) eyes = mc.player.getEyePosition();
 		float[] r = MathUtil.anglesTo(eyes, aimPoint(t, eyes));
 		Myriad.rotations().request(this, r[0], r[1], Rotations.PRIORITY_NORMAL, rotation.options(), null);
 
@@ -214,15 +216,17 @@ public class KillAura extends Module {
 	}
 
 	/**
-	 * Whether looking along {@code yaw}/{@code pitch} from your eyes meets the target's hitbox within reach: Grim's
-	 * Reach and Hitboxes checks.
+	 * Whether looking along {@code yaw}/{@code pitch} meets the target's hitbox within reach from your eyes or any other
+	 * height Grim measures a hit from ({@link Reach#eyeHeights()}): its Reach and Hitboxes checks take the nearest.
 	 */
 	private boolean lands(Entity t, double range, float yaw, float pitch) {
-		Vec3 eyes = mc.player.getEyePosition();
 		AABB box = t.getBoundingBox();
-		if (box.contains(eyes)) return true;
-		Vec3 look = MathUtil.direction(yaw, pitch);
-		return box.clip(eyes, eyes.add(look.scale(range))).isPresent();
+		Vec3 look = MathUtil.direction(yaw, pitch).scale(range);
+		for (double h : Reach.eyeHeights()) {
+			Vec3 eyes = mc.player.position().add(0, h, 0);
+			if (box.contains(eyes) || box.clip(eyes, eyes.add(look)).isPresent()) return true;
+		}
+		return false;
 	}
 
 	/**

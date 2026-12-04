@@ -259,7 +259,7 @@ public class Scaffold extends Module {
 			for (Direction d : PLANE) next.add(at.relative(d));
 			if (at.getY() == level) next.add(at.below());
 			for (BlockPos n : next) {
-				if (from.containsKey(n) || !open(n) || !Reach.canReach(n, range)) continue;
+				if (from.containsKey(n) || !open(n) || !Reach.canReachFromAnyEyes(n, range)) continue;
 				from.put(n, at);
 				queue.add(n);
 			}

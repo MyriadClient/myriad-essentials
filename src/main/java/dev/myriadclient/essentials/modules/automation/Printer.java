@@ -26,6 +26,7 @@ import dev.myriadclient.api.job.Why;
 import dev.myriadclient.api.job.Progress;
 import dev.myriadclient.api.module.Module;
 import dev.myriadclient.api.module.Tags;
+import dev.myriadclient.api.player.Reach;
 import dev.myriadclient.api.render.RenderSettings;
 import dev.myriadclient.api.service.Building;
 import dev.myriadclient.api.service.BuildingSettings;
@@ -556,7 +557,8 @@ public class Printer extends Module {
 		long now = mc.player.tickCount;
 		List<BlockPos> found = new ArrayList<>();
 		for (BlockPos pos : BlockPos.betweenClosed(at.offset(-r, -r, -r), at.offset(r, r, r))) {
-			if (pos.distToCenterSqr(mc.player.getEyePosition()) > range * range) continue;
+			// Walking: within Container Range; otherwise in reach as the anti-cheat measures it (from lower eyes too).
+			if (walk.get() ? pos.distToCenterSqr(mc.player.getEyePosition()) > range * range : !Reach.canReachOutlineFromAnyEyes(pos, range)) continue;
 			Block block = mc.level.getBlockState(pos).getBlock();
 			if (!(block instanceof ChestBlock || block instanceof BarrelBlock || block instanceof ShulkerBoxBlock)) continue;
 			Long until = emptyFor.getOrDefault(pos.asLong(), Map.of()).get(key);
@@ -574,7 +576,7 @@ public class Printer extends Module {
 				if (moved == 0) emptyFor.computeIfAbsent(pos.asLong(), p -> new HashMap<>()).put(key, (long) mc.player.tickCount + EMPTY_FOR_TICKS);
 				return moved;
 			}));
-			boolean inReach = pos.distToCenterSqr(mc.player.getEyePosition()) <= Math.pow(running.placing().range(), 2);
+			boolean inReach = Reach.canReachOutlineFromAnyEyes(pos, running.placing().range());
 			return inReach || !Baritone.isAvailable() ? take : walkingOnly(Steps.walkNear(pos, WALK_NEAR)).then(take);
 		};
 	}
