@@ -3,6 +3,14 @@
 Myriad Essentials is versioned on its own, apart from [Myriad](https://github.com/MyriadClient/myriad-core) core. Each
 release says which core it needs (`myriad_version` in `gradle.properties`, the `depends` in `fabric.mod.json`).
 
+## 2.12.1
+
+Needs Myriad 2.19.1, for Minecraft 26.3.
+
+- **Offhand** puts a totem in whatever else is going on: with a container open (Myriad 2.19.1 clicks it in through
+  that container), and without waiting out Delay from the last swap. A totem swap that has to wait for its click no
+  longer starts Delay, so it's tried again the next tick.
+
 ## 2.12.0
 
 Needs Myriad 2.19.0, for Minecraft 26.3.

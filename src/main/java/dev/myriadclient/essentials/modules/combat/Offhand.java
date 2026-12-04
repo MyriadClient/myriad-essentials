@@ -109,20 +109,21 @@ public class Offhand extends Module {
 			wait = 0;
 			if (notify.get()) info("Popped a totem, " + Myriad.inventory().count(TOTEM) + " left");
 		}
-		if (Myriad.inventory().containerOpen()) return;
-		if (wait > 0) {
-			wait--;
-			return;
-		}
+		boolean screen = Myriad.inventory().containerOpen();
+		boolean waiting = wait > 0;
+		if (waiting) wait--;
 		boolean danger = inDanger();
-		if (hotbarTotem.get()) tickHotbarTotem(danger);
-
 		// Already holding a totem in the main hand: that one saves you, so leave the off hand as it is.
-		if (danger && mainHandTotem.get() && TOTEM.test(mc.player.getMainHandItem())) danger = false;
-		Predicate<ItemStack> want = danger ? TOTEM : wanted();
+		boolean forced = danger && !(mainHandTotem.get() && TOTEM.test(mc.player.getMainHandItem()));
+		Predicate<ItemStack> want = forced ? TOTEM : wanted();
 		// What the off hand holds as core shows it: while an air placement's swap is unanswered the server may report the
 		// block there for a moment (its tick fell between the swaps), and swapping a totem in then would act on that.
 		ItemStack offHand = Myriad.inventory().shown(Slots.OFF_HAND);
+		// A totem the off hand lacks goes in whatever else is going on: a container open (core clicks it in through the
+		// container's own menu), the delay since the last swap not over. Everything else waits for both.
+		boolean totemDue = want == TOTEM && !TOTEM.test(offHand);
+		if (!totemDue && (screen || waiting)) return;
+		if (hotbarTotem.get() && !screen && !waiting) tickHotbarTotem(danger);
 		if (want.test(offHand)) return;
 		int slot = find(want);
 		if (slot < 0 && want != TOTEM) {
@@ -133,8 +134,12 @@ public class Offhand extends Module {
 		int from = slot;
 		// A totem matters more than the packet budget; other items wait for room. While a click would have to wait for
 		// you to stop, one from the hotbar goes over with the swap-hands key instead (see Inventory.swapWithOffhand).
-		if (TOTEM.test(mc.player.getInventory().getItem(from))) Myriad.limits().urgent(() -> Myriad.inventory().swapWithOffhand(from));
-		else if (!Myriad.inventory().swapWithOffhand(from)) return;
+		if (TOTEM.test(mc.player.getInventory().getItem(from))) {
+			boolean[] went = {false};
+			Myriad.limits().urgent(() -> went[0] = Myriad.inventory().swapWithOffhand(from));
+			// Not gone (the click had to wait): tried again next tick, with no delay.
+			if (!went[0]) return;
+		} else if (!Myriad.inventory().swapWithOffhand(from)) return;
 		wait = delay.get();
 	}
 
