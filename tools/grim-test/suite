@@ -213,8 +213,10 @@ def t_kill_aura_walking():
 def t_packet_mine():
     reset()
     cmd("setblock 1003 100 0 deepslate", f"item replace entity {P} hotbar.0 with netherite_pickaxe", f"item replace entity {P} hotbar.1 with dirt 16")
-    # Eyes at (1000.5, 101.62, 0.5) to the block's centre (1003.5, 100.5, 0.5).
-    client("select 2", ".toggle packet_mine on", "look -90 20.47", "wait 2", "attack", "wait 40", ".toggle packet_mine off")
+    # Eyes at (1000.5, 101.62, 0.5) to the block's centre (1003.5, 100.5, 0.5). The tool is Auto Tool's to pick (since
+    # Essentials 2.3.0): with it off, Packet Mine mines with what you hold.
+    client("select 2", ".toggle auto_tool on", ".toggle packet_mine on", "look -90 20.47", "wait 2", "attack", "wait 40", ".toggle packet_mine off",
+           ".toggle auto_tool off")
     return passed("if block 1003 100 0 air"), "deepslate mined with the pickaxe from another slot"
 
 
@@ -1605,11 +1607,25 @@ def highway_mass(end=HB_START + 120, setup=(), reference=PAVED):
     mark()
 
 
+# Whether the tester was still connected when the last highway_run ended (before it rejoined for a fresh Grim session).
+_hb_connected = True
+
+
 def highway_run(ticks, *settings, after=20):
+    """Highway Builder on for `ticks`, as on 2b2t: its clicks there go unturned (Rotate off), which 2b2t's Grim takes and
+    this one cancels, so the tester is deopped for the run and has myriad.lenientplace (start.sh): they're only flagged.
+    Opped again after, in a fresh Grim session (rejoined), so the tests after aren't judged by the flags it took
+    (RotationPlace checks every later placement by its click's look once it has flagged)."""
+    global _hb_connected
+    cmd(f"deop {P}", "grim reload")
     # (after: a box or ender chest out when it's turned off goes back by itself, which takes a moment.)
     client(".set highway_builder build pave", ".set highway_builder walk true", ".set highway_builder highway_snap true",
            ".set highway_builder bounce false", ".set highway_builder restock false", ".set highway_builder throw_out_junk true", *settings, "wait 5",
            ".toggle highway_builder on", f"wait {ticks}", ".toggle highway_builder off", f"wait {after}", timeout=(ticks + after) // 20 + 60)
+    _hb_connected = in_game()
+    cmd(f"op {P}", "grim reload", f"kick {P} fresh Grim session")
+    time.sleep(4.5)
+    rejoin()
 
 
 def highway_done_to():
@@ -1636,7 +1652,7 @@ def highway_result(ticks, relaxed=()):
     x, y, z = position()
     done = highway_done_to()
     fl = [f for f in flags() if f not in HB_RELAXED and f not in relaxed]
-    if not in_game(): return False, f"disconnected (done to x={done}); see the server log"
+    if not _hb_connected: return False, f"disconnected (done to x={done}); see the server log"
     # Walking stops a block or two short of what's done; the last block behind you may still be going in.
     # On the floor (z -2 to 2), its middle the edge at z 0.
     ok = done - HB_START >= 8 and not fl and abs(z) < 1.5 and abs(y - 201) < 0.01
@@ -1784,7 +1800,7 @@ def diagonal_result(ticks, relaxed=()):
     x, y, z = position()
     done = diagonal_done_to()
     fl = [f for f in flags() if f not in HB_RELAXED and f not in relaxed]
-    if not in_game(): return False, f"disconnected (done to {done * 1.414:.0f} blocks along); see the server log", done
+    if not _hb_connected: return False, f"disconnected (done to {done * 1.414:.0f} blocks along); see the server log", done
     off = ((x - HBD_X0) - (z - HBD_X0)) / 1.414
     ok = done >= 6 and not fl and abs(off) < 1.5 and abs(y - 201) < 0.01
     return ok, f"done to {done * 1.414:.0f} blocks along ({done} in x) in {ticks // 20} s, {off:+.2f} off the middle, y={y:.1f}" + (f"  [flags: {', '.join(fl)}]" if fl else ""), done
@@ -1820,6 +1836,57 @@ def t_nuker_netherrack():
     gone = sum(1 for x in range(HB_START - 6, HB_START + 4) for y in range(199, 206) for z in range(-5, 6) if passed(f"if block {x} {y} {z} air")) if still else 0
     fl = [f for f in flags() if f not in HB_RELAXED]
     return still and gone > 100 and not fl, ("still connected" if still else "KICKED (see the server log)") + f", {gone} blocks mined round you" + (f"  [flags: {', '.join(fl)}]" if fl else "")
+
+
+def reach_room():
+    """The highway arena with a room carved round the tester, who stands on a 3x3 platform at (5997.7, 201, 0.5) facing
+    east: blocks at floor level 4.3 out, or one lower 3.7 out, are in reach only from the lowest eyes Grim measures from
+    (0.4 above the feet), not from the standing eyes 1.62 up."""
+    x = HB_START - 3
+    highway_mass(setup=[f"fill {x - 7} 195 -6 {x + 7} 206 6 air", f"fill {x - 1} 200 -1 {x + 1} 200 1 obsidian",
+                        f"tp {P} {x + 0.7} 201 0.5 -90 0"])
+    time.sleep(1)
+    mark()
+    return x
+
+
+def t_reach_low_eyes_break():
+    # Gold where only the low eyes reach: on the floor's level 4.3 out (A), one lower 3.7 behind (B); and one out of
+    # reach from any height (C, two lower 4.3 out). Nuker takes A and B with no FarBreak or face flags, and leaves C.
+    results = []
+    for rotate in (False, True):
+        x = reach_room()
+        cmd(f"setblock {x + 5} 200 0 gold_block", f"setblock {x - 4} 199 0 gold_block", f"setblock {x + 5} 198 0 gold_block",
+            f"give {P} diamond_pickaxe[enchantments={{efficiency:5}}]")
+        time.sleep(0.5)
+        mark()
+        client(".set nuker range 5", ".set nuker floor dig", ".set nuker ahead_only false", ".set nuker filter only", ".set nuker blocks clear",
+               ".set nuker blocks add minecraft:gold_block", f".set nuker rotate {str(rotate).lower()}", "wait 2", ".toggle nuker on", "wait 120",
+               ".toggle nuker off", ".set nuker filter any", ".set nuker blocks clear", ".set nuker floor keep", ".set nuker rotate false", "wait 10", timeout=40)
+        a, b = passed(f"if block {x + 5} 200 0 air"), passed(f"if block {x - 4} 199 0 air")
+        c = passed(f"if block {x + 5} 198 0 gold_block")
+        fl = flags()
+        results.append((a and b and c and not fl, f"rotate {'on' if rotate else 'off'}: A {'gone' if a else 'KEPT'}, B {'gone' if b else 'KEPT'}, "
+                        f"C {'kept' if c else 'BROKEN (out of reach)'}" + (f" [flags: {', '.join(fl)}]" if fl else "")))
+    return all(ok for ok, _ in results), "; ".join(t for _, t in results)
+
+
+def t_reach_low_eyes_place():
+    # As on 2b2t (its profile; deopped by highway_run, so this Grim only flags the faces you can't see and looks it
+    # doesn't check there):
+    # Highway Builder standing still (Walk off) in the pocket at 5997.7. The floor block at 6002, 4.3 out on the line, is
+    # in reach only from the low eyes, and the stone under it just out of it, so it goes in against the east face of the
+    # one at 6001, a block whose near side is in reach (Grim's FarPlace measures to the block clicked).
+    highway_mass(setup=[f"give {P} obsidian 64", f"give {P} netherrack 64", f"give {P} diamond_pickaxe[enchantments={{efficiency:5}}]",
+                        f"tp {P} {HB_START - 2.3} 201 0.5 -90 0"])
+    client(".anticheat 2b2t")
+    highway_run(200, ".set highway_builder walk false")
+    client(".anticheat auto")
+    paved = [x for x in range(HB_START, HB_START + 4) if passed(f"if block {x} 200 0 obsidian")]
+    far = passed(f"if block {HB_START + 2} 200 0 obsidian")
+    # (AirLiquidBreak: 2b2t's profile breaks with decoy starts on air, which this Grim flags and 2b2t's takes.)
+    fl = [f for f in flags() if f not in HB_RELAXED and f != "AirLiquidBreak"]
+    return far and not fl, f"floor paved on the line at x {paved}" + ("" if far else f" (NOT {HB_START + 2}, 4.3 out)") + (f"  [flags: {', '.join(fl)}]" if fl else "")
 
 
 def t_elytra_recast_route():
@@ -2447,6 +2514,8 @@ TESTS = [
     ("recast highway snap", t_elytra_recast_highway_snap),
     ("recast route", t_elytra_recast_route),
     ("nuker netherrack", t_nuker_netherrack),
+    ("reach low eyes break", t_reach_low_eyes_break),
+    ("reach low eyes place", t_reach_low_eyes_place),
     ("highway builder pave", t_highway_builder_pave),
     ("highway builder dig", t_highway_builder_dig),
     ("highway builder lava", t_highway_builder_lava),
@@ -2493,6 +2562,7 @@ FLAGS_RELAXED.update({"highway builder farm": {"RotationPlace", "AirLiquidPlace"
 FLAGS_RELAXED.update({name: {"RotationPlace", "AirLiquidPlace", "PositionPlace"} for name in (
     "nuker netherrack", "highway builder pave", "highway builder dig", "highway builder lava", "highway builder restock shulker",
     "highway builder ender chest", "highway builder bounce", "highway builder diagonal", "highway builder diagonal bounce")})
+FLAGS_RELAXED.update({"reach low eyes place": {"RotationPlace", "AirLiquidPlace", "PositionPlace", "AirLiquidBreak"}})
 # Known to fail now and then for reasons that aren't the code under test. They run as usual; one that fails gets one
 # more try, alone, at the end, and only fails the run if it fails again. Anything else that fails is a failure.
 FLAKY = {
