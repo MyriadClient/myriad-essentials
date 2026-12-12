@@ -1,5 +1,6 @@
 package dev.myriadclient.essentials.gametest;
 
+import dev.myriadclient.api.Myriad;
 import dev.myriadclient.essentials.modules.automation.AutoTrader;
 import dev.myriadclient.testing.Test;
 import dev.myriadclient.testing.TestContext;
@@ -17,6 +18,35 @@ public final class AutoTraderTests extends EssentialsSuite {
 		int n = 0;
 		for (String s : t.arena().items(x, y, z, 27)) if (s.startsWith(item + " x")) n += Integer.parseInt(s.substring(item.length() + 2));
 		return n;
+	}
+
+	/** A server kick can arrive on a network thread while Minecraft still has the old player. */
+	@Test(name = "rejoin", tags = {"automation", "connection"}, timeoutTicks = 1800, allowFlags = "Simulation")
+	public void rejoin(TestContext t) {
+		var arena = t.arena();
+		arena.set(2, 0, -1, "chest").set(-2, 0, -1, "chest");
+		var trader = t.module(TRADER);
+		trader.set("inputs", arena.block(2, 0, -1)).set("outputs", arena.block(-2, 0, -1)).enable();
+		t.waitTicks(20);
+		var before = t.onGame(() -> Myriad.jobs().of(trader.get()));
+		t.check(before.size() == 1, "one trading job before the kick");
+		var first = before.getFirst();
+		var endedOn = first.result().handle((result, failure) -> Thread.currentThread());
+
+		t.server().run("kick " + t.player().name() + " lifecycle test");
+		t.waitTicks(30);
+		boolean released = !t.player().online() && t.onGame(() -> endedOn.getNow(null) == Thread.currentThread()
+			&& trader.get().isEnabled() && !Myriad.jobs().isBusy(trader.get()));
+		t.check(t.player().rejoin(60), "rejoined after the kick");
+		t.check(released, "job ended on the game thread and stayed stopped until rejoin");
+
+		t.waitTicks(20);
+		var after = t.onGame(() -> Myriad.jobs().of(trader.get()));
+		t.check(after.size() == 1 && after.getFirst() != first, "one fresh trading job after rejoin");
+		t.onGame(() -> after.getFirst().cancel());
+		t.waitTicks(5);
+		t.check(t.onGame(() -> !trader.get().isEnabled() && !Myriad.jobs().isBusy(trader.get())), "cancelling the job turned Auto Trader off");
+		t.note("job released on disconnect, restarted once on rejoin and stopped on cancellation");
 	}
 
 	@Test(name = "sold_out_waits", tags = "automation", timeoutTicks = 1200)
