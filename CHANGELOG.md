@@ -3,6 +3,13 @@
 Myriad Essentials is versioned on its own, apart from [Myriad](https://github.com/MyriadClient/myriad-core) core. Each
 release says which core it needs (`myriad_version` in `gradle.properties`, the `depends` in `fabric.mod.json`).
 
+## Unreleased
+
+### Addon integration
+
+- Uses Myriad 2.20.0 for per-world automation jobs, conditional render listeners and build lookups.
+- Auto Trader and Villager Roller record incoming offers on the render thread.
+
 ## 2.12.1
 
 Needs Myriad 2.19.1, for Minecraft 26.3.

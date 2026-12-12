@@ -93,8 +93,7 @@ public class ElytraTweaks extends Module implements NoDurability.Owner {
 
 	/**
 	 * Takes over a setting older configs keep in another module (Elytra Fly's No Durability, Auto Armor's No Durability
-	 * Elytra), from their settings migrations: turned on if {@code on}. Those modules load after this one (see
-	 * Essentials), so this one's own saved state is already in.
+	 * Elytra), from their settings migrations: turned on if {@code on}. Core stages the request until it has restored every module's settings.
 	 */
 	public static void adoptFormerSetting(boolean on) {
 		ElytraTweaks tweaks = Modules.get(ElytraTweaks.class);

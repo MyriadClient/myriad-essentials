@@ -340,16 +340,6 @@ public class Scaffold extends Module {
 
 	/** The build a step of the job runs (for its outline), or null. */
 	private @Nullable Build build() {
-		Job<Void> mine = job;
-		if (mine == null) return null;
-		for (Build b : Myriad.building().running()) {
-			if (b.owner() instanceof Job<?> j && root(j) == mine) return b;
-		}
-		return null;
-	}
-
-	private static Job<?> root(Job<?> j) {
-		while (j.parent() != null) j = j.parent();
-		return j;
+		return Myriad.building().findFor(job);
 	}
 }

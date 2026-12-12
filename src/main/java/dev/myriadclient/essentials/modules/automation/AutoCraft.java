@@ -1,13 +1,10 @@
 package dev.myriadclient.essentials.modules.automation;
 
 import dev.myriadclient.api.Myriad;
-import dev.myriadclient.api.event.Subscribe;
-import dev.myriadclient.api.event.events.TickEvent;
-import dev.myriadclient.api.job.Job;
+import dev.myriadclient.api.job.ModuleJob;
 import dev.myriadclient.api.job.JobContext;
 import dev.myriadclient.api.job.Progress;
 import dev.myriadclient.api.job.Step;
-import dev.myriadclient.api.job.Why;
 import dev.myriadclient.api.util.Ticks;
 import dev.myriadclient.api.module.Module;
 import dev.myriadclient.api.module.Tags;
@@ -142,12 +139,9 @@ public class AutoCraft extends Module {
 	private int lastCount;
 	private int wait, skipAge;
 	private boolean busy;
-	/**
-	 * The job it all runs as ("Crafting"; the Jobs window shows it, and can pause or cancel it), and the owner of what it
-	 * opens: core opens a job's containers quietly, no screen shown and none of yours replaced (the UI, a wheel, chat).
-	 * Null between worlds; started again in the next.
-	 */
-	private @Nullable Job<Void> job;
+	/** A fresh run per world. Keep the step owner until its last open container has closed. */
+	private final ModuleJob<Void> job = new ModuleJob<>(this,
+		Step.of("Crafting", CraftRun::new).named(() -> waitingFor != null ? waitingFor : "Crafting"), this::finished);
 	private @Nullable Object jobOwner;
 	/** The job paused or ending: nothing more is opened. */
 	private boolean paused;
@@ -163,27 +157,18 @@ public class AutoCraft extends Module {
 		skipped.clear();
 		lastItem = null;
 		wait = 0;
-		startJob();
 	}
 
-	/** Starts the job; one cancelled from the Jobs window turns the module off, one ended by leaving the world starts again in the next. */
-	private void startJob() {
-		if (mc.player == null) return;
-		Job<Void> mine = job = Myriad.jobs().start(this, Step.of("Crafting", CraftRun::new).named(() -> waitingFor != null ? waitingFor : "Crafting"));
-		paused = false;
-		mine.result().whenComplete((v, t) -> {
-			if (job != mine) return;
-			job = null;
-			stopWork();
-			jobOwner = null;
-			if (isEnabled() && (t == null || !Why.of(t).code().equals(Why.LEFT_WORLD))) disable();
-		});
+	private void finished() {
+		stopWork();
+		jobOwner = null;
 	}
 
 	/** Its work, one tick at a time, as the job's step. */
 	private final class CraftRun implements Step.Run<Void> {
 		@Override
 		public void start(JobContext ctx) {
+			paused = false;
 			jobOwner = ctx.job();
 		}
 
@@ -205,30 +190,9 @@ public class AutoCraft extends Module {
 		}
 
 		@Override
-		public void cancel(JobContext ctx) {
-			paused = true;
-			stopWork();
-		}
-
-		@Override
 		public @Nullable String status() {
 			return waitingFor;
 		}
-	}
-
-	/** In a world with it on but no job (the last one ended with the world): a new one. */
-	@Subscribe(inGame = true)
-	private void onTick(TickEvent.Pre e) {
-		if (job == null) startJob();
-	}
-
-	@Override
-	protected void onDisable() {
-		Job<Void> j = job;
-		job = null;
-		if (j != null) j.cancel();
-		stopWork();
-		jobOwner = null;
 	}
 
 	/** Lets go of what it has open or under way (paused, cancelled, off). */
@@ -332,7 +296,7 @@ public class AutoCraft extends Module {
 	 * budget goes (the rest next round, planned again). Then waits for the server's answers before planning again.
 	 */
 	private void run(CraftPlanner.Plan plan, int containerId, Containers.@Nullable View view) {
-		if (!Myriad.limits().canSend(PacketLimits.Kind.INVENTORY, 1) || !Myriad.inventory().prepareClick()) return;
+		if (!Myriad.inventory().prepareClicks(1)) return;
 		ItemStack made = result(plan.last().recipe());
 		Item item = made != null ? made.getItem() : null;
 		int before = item != null ? measure(item) : 0;
@@ -424,7 +388,7 @@ public class AutoCraft extends Module {
 	 */
 	private CompletableFuture<Integer> withBox(BlockPos pos, String name, Function<Containers.View, CompletableFuture<Integer>> use) {
 		CompletableFuture<Integer> done = new CompletableFuture<>();
-		if (!isEnabled() || job == null || paused) {
+		if (!isEnabled() || job.current() == null || paused) {
 			done.complete(0);
 			return done;
 		}
@@ -486,7 +450,7 @@ public class AutoCraft extends Module {
 		}
 		if (settling.isEmpty()) return;
 		for (BlockPos pos : List.copyOf(settling.keySet())) {
-			if ((!settled(pos) || yours()) && isEnabled() && job != null && !paused) continue;
+			if ((!settled(pos) || yours()) && isEnabled() && job.current() != null && !paused) continue;
 			settling.remove(pos).run();
 		}
 	}

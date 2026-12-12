@@ -1,6 +1,7 @@
 package dev.myriadclient.essentials.modules.automation;
 
 import dev.myriadclient.api.Myriad;
+import dev.myriadclient.api.event.HandlerThread;
 import dev.myriadclient.api.event.Subscribe;
 import dev.myriadclient.api.event.events.InputEvent;
 import dev.myriadclient.api.event.events.PacketEvent;
@@ -10,7 +11,6 @@ import dev.myriadclient.api.module.Module;
 import dev.myriadclient.api.module.Tags;
 import dev.myriadclient.api.player.Reach;
 import dev.myriadclient.api.service.Breaking;
-import dev.myriadclient.api.service.PacketLimits;
 import dev.myriadclient.api.service.Placement;
 import dev.myriadclient.api.service.Rotations;
 import dev.myriadclient.api.setting.ActionSetting;
@@ -387,7 +387,7 @@ public class VillagerRoller extends Module {
 		});
 	}
 
-	@Subscribe(packets = ClientboundMerchantOffersPacket.class)
+	@Subscribe(thread = HandlerThread.RENDER, inGame = true, packets = ClientboundMerchantOffersPacket.class)
 	private void onOffers(PacketEvent.Receive e) {
 		if (step != Step.TRADES || !(e.packet() instanceof ClientboundMerchantOffersPacket p)) return;
 		offers = p.getOffers();
@@ -550,7 +550,7 @@ public class VillagerRoller extends Module {
 			return;
 		}
 		int empty = emptySlot(menu);
-		if (empty < 0 || !Myriad.limits().canSend(PacketLimits.Kind.INVENTORY, 2) || !Myriad.inventory().prepareClick()) {
+		if (empty < 0 || !Myriad.inventory().prepareClicks(2)) {
 			closeTrades();
 			warn("Found " + what + " after " + rolls + " rolls, but couldn't lock it in: no room or no moment to click");
 			go(Step.DONE);
@@ -607,7 +607,7 @@ public class VillagerRoller extends Module {
 			go(Step.DONE);
 			return;
 		}
-		if (!Myriad.limits().canSend(PacketLimits.Kind.INVENTORY, 2) || !Myriad.inventory().prepareClick()) return;
+		if (!Myriad.inventory().prepareClicks(2)) return;
 		menu.setSelectionHint(pick);
 		menu.tryMoveItems(pick);
 		mc.getConnection().send(new ServerboundSelectTradePacket(pick));

@@ -1,18 +1,14 @@
 package dev.myriadclient.essentials.modules.automation;
 
 import dev.myriadclient.api.Myriad;
-import dev.myriadclient.api.event.Subscribe;
-import dev.myriadclient.api.event.events.TickEvent;
-import dev.myriadclient.api.job.Job;
+import dev.myriadclient.api.job.ModuleJob;
 import dev.myriadclient.api.job.JobContext;
 import dev.myriadclient.api.job.Progress;
 import dev.myriadclient.api.job.Step;
-import dev.myriadclient.api.job.Why;
 import dev.myriadclient.api.module.Module;
 import dev.myriadclient.api.module.Tags;
 import dev.myriadclient.api.player.Reach;
 import dev.myriadclient.api.service.Containers;
-import dev.myriadclient.api.service.PacketLimits;
 import dev.myriadclient.api.service.Placement;
 import dev.myriadclient.api.setting.BoolSetting;
 import dev.myriadclient.api.setting.RegistryListSetting;
@@ -70,28 +66,16 @@ public class AutoRename extends Module {
 		skipped.clear();
 		wait = 0;
 		warnedLevels = false;
-		startJob();
 	}
 
-	/**
-	 * The job it runs as ("Renaming": the Jobs window shows it, and can pause or cancel it), and the owner of the anvil it
-	 * opens: core opens a job's containers quietly, no screen shown (the anvil's name box would send names of its own) and
-	 * none of yours replaced. Null between worlds; started again in the next.
-	 */
-	private @Nullable Job<Void> job;
+	/** A fresh run per world. Keep the step owner until its last open container has closed. */
+	private final ModuleJob<Void> job = new ModuleJob<>(this,
+		Step.of("Renaming", RenameRun::new), this::finished);
 	private @Nullable Object jobOwner;
 
-	/** Starts the job; one cancelled from the Jobs window turns the module off, one ended by leaving the world starts again in the next. */
-	private void startJob() {
-		if (mc.player == null) return;
-		Job<Void> mine = job = Myriad.jobs().start(this, Step.of("Renaming", RenameRun::new));
-		mine.result().whenComplete((v, t) -> {
-			if (job != mine) return;
-			job = null;
-			stopWork();
-			jobOwner = null;
-			if (isEnabled() && (t == null || !Why.of(t).code().equals(Why.LEFT_WORLD))) disable();
-		});
+	private void finished() {
+		stopWork();
+		jobOwner = null;
 	}
 
 	/** Its work, one tick at a time, as the job's step. */
@@ -112,25 +96,6 @@ public class AutoRename extends Module {
 			stopWork();
 		}
 
-		@Override
-		public void cancel(JobContext ctx) {
-			stopWork();
-		}
-	}
-
-	/** In a world with it on but no job (the last one ended with the world): a new one. */
-	@Subscribe(inGame = true)
-	private void onTick(TickEvent.Pre e) {
-		if (job == null) startJob();
-	}
-
-	@Override
-	protected void onDisable() {
-		Job<Void> j = job;
-		job = null;
-		if (j != null) j.cancel();
-		stopWork();
-		jobOwner = null;
 	}
 
 	/** Lets go of the anvil (paused, cancelled, off). */
@@ -265,7 +230,7 @@ public class AutoRename extends Module {
 		// Something left in the anvil (put in by hand, or a click the server refused): back where there's room.
 		for (int s = 0; s < AnvilMenu.RESULT_SLOT; s++) {
 			if (menu.getSlot(s).hasItem()) {
-				if (Myriad.limits().canSend(PacketLimits.Kind.INVENTORY, 1) && Myriad.inventory().prepareClick()) view.quickMove(s);
+				if (Myriad.inventory().prepareClicks(1)) view.quickMove(s);
 				return;
 			}
 		}
@@ -275,7 +240,7 @@ public class AutoRename extends Module {
 			return;
 		}
 		int clicks = keepSlots.get() ? 3 : 2;
-		if (!Myriad.limits().canSend(PacketLimits.Kind.INVENTORY, clicks) || !Myriad.inventory().prepareClick()) return;
+		if (!Myriad.inventory().prepareClicks(clicks)) return;
 		int slot = view.playerSlot(i);
 		ItemStack before = mc.player.getInventory().getItem(i).copy();
 		view.click(slot, 0, ContainerInput.QUICK_MOVE);

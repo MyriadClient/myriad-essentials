@@ -1,14 +1,13 @@
 package dev.myriadclient.essentials.modules.automation;
 
 import dev.myriadclient.api.Myriad;
+import dev.myriadclient.api.event.HandlerThread;
 import dev.myriadclient.api.event.Subscribe;
 import dev.myriadclient.api.event.events.PacketEvent;
 import dev.myriadclient.api.event.events.ScreenOpenEvent;
-import dev.myriadclient.api.event.events.TickEvent;
-import dev.myriadclient.api.job.Job;
+import dev.myriadclient.api.job.ModuleJob;
 import dev.myriadclient.api.job.JobContext;
 import dev.myriadclient.api.job.Progress;
-import dev.myriadclient.api.job.Why;
 import dev.myriadclient.api.setting.SavedSettings;
 import dev.myriadclient.api.setting.SettingGroup;
 import dev.myriadclient.essentials.util.ContainerLinks;
@@ -98,7 +97,6 @@ public class AutoTrader extends Module {
 	private final IntSetting range = sgGeneral.integer("Range").defaultValue(24).range(4, 64)
 		.description("How far from you villagers are looked for, in blocks.").build();
 
-
 	private enum Step { START, TO_INPUT, STOCK, CONVERT, PICK, TO_VILLAGER, LOOK, TRADES, TRADE, TO_OUTPUT, DEPOSIT, WAIT }
 
 	private enum Walk { THERE, WALKING, FAILED }
@@ -168,26 +166,14 @@ public class AutoTrader extends Module {
 		}
 	}
 
-	/**
-	 * The job it runs as ("Trading": the Jobs window shows it, and can pause or cancel it), and the owner of the chests it
-	 * opens: core opens a job's containers quietly, no screen shown and none of yours replaced (the UI, a wheel, chat).
-	 * Null between worlds; started again in the next.
-	 */
-	private @Nullable Job<Void> job;
+	/** A fresh run per world. Keep the step owner until its last open container has closed. */
+	private final ModuleJob<Void> job = new ModuleJob<>(this,
+		dev.myriadclient.api.job.Step.of("Trading", TradeRun::new).named(() -> waitingFor != null ? waitingFor : "Trading"), this::finished);
 	private @Nullable Object jobOwner;
 
-	/** Starts the job; one cancelled from the Jobs window turns the module off, one ended by leaving the world starts again in the next. */
-	private void startJob() {
-		if (mc.player == null) return;
-		Job<Void> mine = job = Myriad.jobs().start(this, dev.myriadclient.api.job.Step.of("Trading", TradeRun::new)
-			.named(() -> waitingFor != null ? waitingFor : "Trading"));
-		mine.result().whenComplete((v, t) -> {
-			if (job != mine) return;
-			job = null;
-			stopWork();
-			jobOwner = null;
-			if (isEnabled() && (t == null || !Why.of(t).code().equals(Why.LEFT_WORLD))) disable();
-		});
+	private void finished() {
+		stopWork();
+		jobOwner = null;
 	}
 
 	/** Its work, one tick at a time, as the job's step; paused, it lets go of what it has open and starts over after. */
@@ -214,20 +200,9 @@ public class AutoTrader extends Module {
 		}
 
 		@Override
-		public void cancel(JobContext ctx) {
-			stopWork();
-		}
-
-		@Override
 		public @Nullable String status() {
 			return waitingFor;
 		}
-	}
-
-	/** In a world with it on but no job (the last one ended with the world): a new one. */
-	@Subscribe(inGame = true)
-	private void onTick(TickEvent.Pre e) {
-		if (job == null) startJob();
 	}
 
 	/**
@@ -240,7 +215,6 @@ public class AutoTrader extends Module {
 
 	@Override
 	protected void onEnable() {
-		startJob();
 		go(Step.START);
 		soldOut.clear();
 		inputEmpty = false;
@@ -274,15 +248,6 @@ public class AutoTrader extends Module {
 	/** Whether emeralds are what's got (selling to villagers), not what's paid. */
 	private boolean selling() {
 		return trade.get() == Items.EMERALD;
-	}
-
-	@Override
-	protected void onDisable() {
-		Job<Void> j = job;
-		job = null;
-		if (j != null) j.cancel();
-		stopWork();
-		jobOwner = null;
 	}
 
 	/** Lets go of the walk, the chest and the trades (paused, cancelled, off). */
@@ -793,7 +758,7 @@ public class AutoTrader extends Module {
 			// click on 2b2t) and a click.
 			boolean all = recipe != null && count(Items.EMERALD_BLOCK) <= fits;
 			int times = all ? 1 : Math.min(fits, 12);
-			if (recipe == null || fits == 0 || !Myriad.limits().canSend(PacketLimits.Kind.INVENTORY, Math.max(1, times)) || !Myriad.inventory().prepareClick()) {
+			if (recipe == null || fits == 0 || !Myriad.inventory().prepareClicks(Math.max(1, times))) {
 				if (recipe == null) warn("The recipe for emeralds from a block isn't in your recipe book");
 				else if (fits == 0) toOutputs();
 				return;
@@ -870,7 +835,7 @@ public class AutoTrader extends Module {
 		});
 	}
 
-	@Subscribe(packets = ClientboundMerchantOffersPacket.class)
+	@Subscribe(thread = HandlerThread.RENDER, inGame = true, packets = ClientboundMerchantOffersPacket.class)
 	private void onOffers(PacketEvent.Receive e) {
 		if (!(e.packet() instanceof ClientboundMerchantOffersPacket p) || (step != Step.TRADES && step != Step.TRADE)) return;
 		offers = p.getOffers();
@@ -944,7 +909,7 @@ public class AutoTrader extends Module {
 			chooseOffer();
 			return;
 		}
-		if (!Myriad.limits().canSend(PacketLimits.Kind.INVENTORY, 2) || !Myriad.inventory().prepareClick()) return;
+		if (!Myriad.inventory().prepareClicks(2)) return;
 		boughtBefore = boughtCount();
 		menu.setSelectionHint(offer);
 		menu.tryMoveItems(offer);

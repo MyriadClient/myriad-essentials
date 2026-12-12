@@ -1,7 +1,6 @@
 package dev.myriadclient.essentials.modules.render;
 
 import com.google.gson.JsonPrimitive;
-import dev.myriadclient.api.Myriad;
 import dev.myriadclient.api.event.Subscribe;
 import dev.myriadclient.api.event.events.BlockRenderEvent;
 import dev.myriadclient.api.event.events.EntityRenderEvent;
@@ -67,21 +66,17 @@ public class NoRender extends Module {
 	public final BoolSetting damageTint = sgWorld.bool("Damage Tint").description("No red tint on hurt entities.").build();
 	public final BoolSetting fog = sgWorld.bool("Fog").description("No distance or weather fog (water and lava fog stay).").build();
 	public final BoolSetting glint = sgWorld.bool("Enchantment Glint").description("No shimmer on enchanted items and armour.").build();
-	public final BoolSetting deadEntities = sgWorld.bool("Dead Entities").description("Hide entities as soon as they die.").onChanged(v -> updateFilters()).build();
-	private final RegistryListSetting<EntityType<?>> entities = sgWorld.entityTypes("Entities").description("Entity types never drawn.").onChanged(v -> updateFilters()).build();
-	private final RegistryListSetting<Block> blocks = sgWorld.blocks("Blocks").description("Blocks never drawn.").onChanged(v -> {
-		updateFilters();
-		reload();
-	}).build();
-	public final BoolSetting vines = sgWorld.bool("Vines").description("Hide vines, kelp and other hanging plants.").onChanged(v -> {
-		updateFilters();
-		reload();
-	}).build();
+	public final BoolSetting deadEntities = sgWorld.bool("Dead Entities").description("Hide entities as soon as they die.").build();
+	private final RegistryListSetting<EntityType<?>> entities = sgWorld.entityTypes("Entities").description("Entity types never drawn.").build();
+	private final RegistryListSetting<Block> blocks = sgWorld.blocks("Blocks").description("Blocks never drawn.").onChanged(v -> reload()).build();
+	public final BoolSetting vines = sgWorld.bool("Vines").description("Hide vines, kelp and other hanging plants.").onChanged(v -> reload()).build();
 	public final BoolSetting textureRotations = sgWorld.bool("Texture Rotations").description("The same texture turn on every block (stone, dirt...) and no random offsets (flowers, grass): both can leak coordinates.")
 		.onChanged(v -> reload()).build();
 
 	public NoRender() {
 		super(Tags.RENDER, "No Render", "Hides distracting effects, overlays and things.");
+		listenWhile(entityFilter, () -> !entities.get().isEmpty() || deadEntities.get(), entities, deadEntities);
+		listenWhile(blockFilter, () -> !blocks.get().isEmpty() || vines.get(), blocks, vines);
 	}
 
 	/** 2: Boss Bar became a choice (show, stack or hide); hidden became Hide. */
@@ -142,25 +137,12 @@ public class NoRender extends Module {
 
 	@Override
 	protected void onEnable() {
-		updateFilters();
 		reload();
 	}
 
 	@Override
 	protected void onDisable() {
-		updateFilters();
 		reload();
-	}
-
-	private void updateFilters() {
-		listen(entityFilter, isEnabled() && (!entities.get().isEmpty() || deadEntities.get()));
-		listen(blockFilter, isEnabled() && (!blocks.get().isEmpty() || vines.get()));
-	}
-
-	private static void listen(Object listener, boolean on) {
-		var bus = Myriad.events();
-		if (on && !bus.isSubscribed(listener)) bus.subscribe(listener);
-		else if (!on && bus.isSubscribed(listener)) bus.unsubscribe(listener);
 	}
 
 	private void reload() {

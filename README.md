@@ -110,7 +110,7 @@ against Essentials (`compileOnly`) and registering only when it's installed:
 
 ```java
 if (FabricLoader.getInstance().isModLoaded("myriad-essentials")) {
-    ctx.hook(ElytraSwap.BEHAVIOUR)
+    ctx.hook(ElytraTweaks.BEHAVIOUR)
         .named("Recast keeps its elytra on 6b6t")
         .when(Match.caller("myriad-essentials:recast").server("6b6t.org"))
         .handle(call -> call.input().withSwaps(false));

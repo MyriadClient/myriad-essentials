@@ -128,8 +128,7 @@ public final class Essentials implements MyriadAddon {
 		ModuleGroup render = ctx.registerGroup("Render", Icons.EYE);
 		ModuleGroup automation = ctx.registerGroup("Automation", Icons.COGS);
 
-		// Building blocks other modules use (and control panels combine with them). They register first, so they exist
-		// when Elytra Fly and Auto Armor hand them settings those modules saved for them in older configs.
+		// Registration sets the menu order. Core stages cross-module toggles until all settings are loaded.
 		ctx.registerModules(movement, elytraTweaks, rotationLock);
 		ctx.registerModules(combat, new KillAura(), new Offhand(), new AutoArmor(), new Velocity(), new AutoDisconnect());
 		ctx.registerModules(movement, elytraFly, new RocketBoost(), new InventoryMove(), new NoSlow());

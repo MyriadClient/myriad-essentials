@@ -36,7 +36,6 @@ import dev.myriadclient.api.setting.IntSetting;
 import dev.myriadclient.api.setting.RegistryListSetting;
 import dev.myriadclient.api.setting.SavedSettings;
 import dev.myriadclient.api.setting.SettingGroup;
-import dev.myriadclient.api.util.TickCached;
 import dev.myriadclient.essentials.litematica.LitematicaBlueprint;
 import dev.myriadclient.essentials.util.RotateMode;
 import dev.myriadclient.essentials.util.BuildPlanRenderer;
@@ -153,9 +152,6 @@ public class Printer extends Module {
 	/** Water for waterlogged blocks, and whether it has work in reach now. */
 	private final Waterlogging water = new Waterlogging(this);
 	private boolean watering;
-	/** The build behind the job, found once a tick: the plan drawn every frame and the count in the module list read it. */
-	private final TickCached<@Nullable Build> build = TickCached.of(this::findBuild);
-
 	/** 2: the plan's box options became one look for both render modes (the Render window). */
 	@Override
 	public int settingsVersion() {
@@ -583,22 +579,7 @@ public class Printer extends Module {
 
 	/** The running build, or null while off (and for the tick the job takes to start it). */
 	public @Nullable Build build() {
-		return build.get();
-	}
-
-	/** The build whose owner is a step of this module's job. */
-	private @Nullable Build findBuild() {
-		Job<Void> mine = job;
-		if (mine == null) return null;
-		for (Build b : Myriad.building().running()) {
-			if (b.owner() instanceof Job<?> j && root(j) == mine) return b;
-		}
-		return null;
-	}
-
-	private static Job<?> root(Job<?> j) {
-		while (j.parent() != null) j = j.parent();
-		return j;
+		return Myriad.building().findFor(job);
 	}
 
 	// ---- sign text ----------------------------------------------------------------------------------------------
