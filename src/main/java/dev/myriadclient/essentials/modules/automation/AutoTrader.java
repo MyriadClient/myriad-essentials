@@ -6,8 +6,6 @@ import dev.myriadclient.api.event.Subscribe;
 import dev.myriadclient.api.event.events.PacketEvent;
 import dev.myriadclient.api.event.events.ScreenOpenEvent;
 import dev.myriadclient.api.job.ModuleJob;
-import dev.myriadclient.api.job.JobContext;
-import dev.myriadclient.api.job.Progress;
 import dev.myriadclient.api.setting.SavedSettings;
 import dev.myriadclient.api.setting.SettingGroup;
 import dev.myriadclient.essentials.util.ContainerLinks;
@@ -157,7 +155,7 @@ public class AutoTrader extends Module {
 	}
 
 	@Override
-	protected void migrateSettings(int fromVersion, SavedSettings saved) {
+	protected void migrateValues(int fromVersion, SavedSettings saved) {
 		if (fromVersion < 2) {
 			// A single position reads as a list of one.
 			saved.rename("General", "Input Chest", "Inputs");
@@ -166,44 +164,13 @@ public class AutoTrader extends Module {
 		}
 	}
 
-	/** A fresh run per world. Keep the step owner until its last open container has closed. */
-	private final ModuleJob<Void> job = new ModuleJob<>(this,
-		dev.myriadclient.api.job.Step.of("Trading", TradeRun::new).named(() -> waitingFor != null ? waitingFor : "Trading"), this::finished);
-	private @Nullable Object jobOwner;
-
-	private void finished() {
-		stopWork();
-		jobOwner = null;
-	}
-
-	/** Its work, one tick at a time, as the job's step; paused, it lets go of what it has open and starts over after. */
-	private final class TradeRun implements dev.myriadclient.api.job.Step.Run<Void> {
-		@Override
-		public void start(JobContext ctx) {
-			jobOwner = ctx.job();
-		}
-
-		@Override
-		public Progress<Void> tick(JobContext ctx) {
-			tradeTick();
-			return Progress.running();
-		}
-
-		@Override
-		public void pause(JobContext ctx) {
-			stopWork();
-		}
-
-		@Override
-		public void resume(JobContext ctx) {
-			go(Step.START);
-		}
-
-		@Override
-		public @Nullable String status() {
-			return waitingFor;
-		}
-	}
+	private final ModuleJob<Void> job = ModuleJob.loop(this, "Trading", this::tradeTick)
+		.status(() -> waitingFor)
+		.onStart(this::startWork)
+		.onResume(() -> go(Step.START))
+		.onPause(this::stopWork)
+		.onStop(this::stopWork)
+		.build();
 
 	/**
 	 * Whether a screen of yours is up that a chest of this one's would replace: your inventory, or a container you opened
@@ -213,8 +180,7 @@ public class AutoTrader extends Module {
 		return mc.gui.screen() instanceof AbstractContainerScreen<?>;
 	}
 
-	@Override
-	protected void onEnable() {
+	private void startWork() {
 		go(Step.START);
 		soldOut.clear();
 		inputEmpty = false;
@@ -581,7 +547,7 @@ public class AutoTrader extends Module {
 				endStock();
 				return;
 			}
-			Myriad.containers().open(jobOwner, at, OPEN_TICKS, Placement.Options.forServer()).whenComplete((v, t) -> {
+			job.openContainer(at, OPEN_TICKS, Placement.Options.forServer(), (v, t) -> {
 				if (t != null || v == null) {
 					openFailed(true, at);
 					return;
@@ -614,10 +580,10 @@ public class AutoTrader extends Module {
 						took[0] += n;
 						int amount = selling() ? Math.max(1, (emptySlots() - reserve) / left) * item.getDefaultMaxStackSize()
 							: Math.max(1, trades * perTrade.getOrDefault(item, 1) - count(item));
-						return v.take(st -> takes(item, st), Containers.Transfer.upTo(amount));
+						return job.scoped(v.take(st -> takes(item, st), Containers.Transfer.upTo(amount)));
 					});
 				}
-				chain.whenComplete((n, t2) -> {
+				job.whenActive(chain, (n, t2) -> {
 					if (n != null) took[0] += n;
 					closeView();
 					tookThisPass += took[0];
@@ -677,14 +643,14 @@ public class AutoTrader extends Module {
 				endDeposit();
 				return;
 			}
-			Myriad.containers().open(jobOwner, at, OPEN_TICKS, Placement.Options.forServer()).whenComplete((v, t) -> {
+			job.openContainer(at, OPEN_TICKS, Placement.Options.forServer(), (v, t) -> {
 				if (t != null || v == null) {
 					openFailed(false, at);
 					return;
 				}
 				view = v;
 				openTries = 0;
-				v.put(this::bought, Containers.Transfer.all()).whenComplete((n, t2) -> {
+				job.whenActive(v.put(this::bought, Containers.Transfer.all()), (n, t2) -> {
 					closeView();
 					if (n != null && n > 0) waitingFor = null;
 					// What didn't fit goes to the next output.

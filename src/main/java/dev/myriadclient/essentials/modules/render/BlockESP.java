@@ -67,7 +67,7 @@ public class BlockESP extends Module {
 	}
 
 	@Override
-	protected void migrateSettings(int fromVersion, SavedSettings saved) {
+	protected void migrateValues(int fromVersion, SavedSettings saved) {
 		if (fromVersion == 1) {
 			for (String s : new String[]{"Mode", "Block Colors", "Color", "Merge", "Shape", "Fill Opacity", "Line Width", "Through Walls"}) saved.move("General", s, "Render", s);
 			saved.renameGroup("Outline", "Render");

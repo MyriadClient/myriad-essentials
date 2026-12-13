@@ -99,7 +99,7 @@ public class AutoPortal extends Module {
 	}
 
 	@Override
-	protected void migrateSettings(int fromVersion, SavedSettings saved) {
+	protected void migrateValues(int fromVersion, SavedSettings saved) {
 		if (fromVersion == 1) RenderSettings.migrate(saved, "Render", null);
 		if (fromVersion <= 2) saved.map("General", "Trigger", v -> "CLICK".equals(v.getAsString()) ? new JsonPrimitive("RIGHT_CLICK") : v);
 	}

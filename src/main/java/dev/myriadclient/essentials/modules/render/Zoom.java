@@ -51,7 +51,7 @@ public class Zoom extends Module {
 	}
 
 	@Override
-	protected void migrateSettings(int fromVersion, SavedSettings saved) {
+	protected void migrateValues(int fromVersion, SavedSettings saved) {
 		// Version 1 configs have a Smooth toggle and a Speed; easing is a Duration, and 0 is what Smooth off means.
 		if (fromVersion == 1) {
 			saved.get("General", "Smooth").filter(v -> !v.getAsBoolean()).ifPresent(v -> saved.set("General", "Duration", new JsonPrimitive(0)));

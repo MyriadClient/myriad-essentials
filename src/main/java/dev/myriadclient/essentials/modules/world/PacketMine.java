@@ -105,7 +105,7 @@ public class PacketMine extends Module {
 	}
 
 	@Override
-	protected void migrateSettings(int fromVersion, SavedSettings saved) {
+	protected void migrateValues(int fromVersion, SavedSettings saved) {
 		if (fromVersion == 1) {
 			saved.move("General", "Fast", "General", "Mode");
 			saved.map("General", "Mode", v -> v.getAsBoolean() ? new JsonPrimitive("FAST") : null);

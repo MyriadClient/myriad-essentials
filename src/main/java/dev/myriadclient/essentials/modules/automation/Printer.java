@@ -159,7 +159,7 @@ public class Printer extends Module {
 	}
 
 	@Override
-	protected void migrateSettings(int fromVersion, SavedSettings saved) {
+	protected void migrateValues(int fromVersion, SavedSettings saved) {
 		if (fromVersion == 1) RenderSettings.migrate(saved, "Render", null);
 	}
 

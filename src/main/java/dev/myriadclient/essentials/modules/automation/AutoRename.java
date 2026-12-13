@@ -2,9 +2,6 @@ package dev.myriadclient.essentials.modules.automation;
 
 import dev.myriadclient.api.Myriad;
 import dev.myriadclient.api.job.ModuleJob;
-import dev.myriadclient.api.job.JobContext;
-import dev.myriadclient.api.job.Progress;
-import dev.myriadclient.api.job.Step;
 import dev.myriadclient.api.module.Module;
 import dev.myriadclient.api.module.Tags;
 import dev.myriadclient.api.player.Reach;
@@ -61,42 +58,17 @@ public class AutoRename extends Module {
 		super(Tags.AUTOMATION, "Auto Rename", "Renames items at an anvil in reach.");
 	}
 
-	@Override
-	protected void onEnable() {
+	private void startWork() {
 		skipped.clear();
 		wait = 0;
 		warnedLevels = false;
 	}
 
-	/** A fresh run per world. Keep the step owner until its last open container has closed. */
-	private final ModuleJob<Void> job = new ModuleJob<>(this,
-		Step.of("Renaming", RenameRun::new), this::finished);
-	private @Nullable Object jobOwner;
-
-	private void finished() {
-		stopWork();
-		jobOwner = null;
-	}
-
-	/** Its work, one tick at a time, as the job's step. */
-	private final class RenameRun implements Step.Run<Void> {
-		@Override
-		public void start(JobContext ctx) {
-			jobOwner = ctx.job();
-		}
-
-		@Override
-		public Progress<Void> tick(JobContext ctx) {
-			renameTick();
-			return Progress.running();
-		}
-
-		@Override
-		public void pause(JobContext ctx) {
-			stopWork();
-		}
-
-	}
+	private final ModuleJob<Void> job = ModuleJob.loop(this, "Renaming", this::renameTick)
+		.onStart(this::startWork)
+		.onPause(this::stopWork)
+		.onStop(this::stopWork)
+		.build();
 
 	/** Lets go of the anvil (paused, cancelled, off). */
 	private void stopWork() {
@@ -188,7 +160,7 @@ public class AutoRename extends Module {
 			return;
 		}
 		busy = true;
-		openAnvil(at).whenComplete((ok, t) -> {
+		job.whenActive(openAnvil(at), (ok, t) -> {
 			busy = false;
 			if (t != null || !ok) wait = RETRY_TICKS;
 		});
@@ -197,7 +169,7 @@ public class AutoRename extends Module {
 	/** Opens the anvil at {@code pos} without its screen and renames everything to rename; completes once it's closed. */
 	private CompletableFuture<Boolean> openAnvil(BlockPos pos) {
 		CompletableFuture<Boolean> done = new CompletableFuture<>();
-		Myriad.containers().open(jobOwner, pos, OPEN_TICKS, Placement.Options.forServer()).whenComplete((view, t) -> {
+		job.openContainer(pos, OPEN_TICKS, Placement.Options.forServer(), (view, t) -> {
 			if (t != null || !isEnabled() || !(view.handler() instanceof AnvilMenu menu)) {
 				if (view != null) view.close();
 				done.complete(false);

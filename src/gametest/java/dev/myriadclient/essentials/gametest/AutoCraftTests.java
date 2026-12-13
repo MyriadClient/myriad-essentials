@@ -12,6 +12,20 @@ import java.util.Locale;
 public final class AutoCraftTests extends EssentialsSuite {
 	private static final String CRAFT = "myriad-essentials:auto_craft";
 
+	// A full inventory keeps submitting recipes until the module stops. Paper counts these for four
+	// seconds per player, even after the arena resets. Keep the next recipe test independent.
+	private long recipesReadyAt;
+
+	@Override
+	public void beforeEach(TestContext t) {
+		super.beforeEach(t);
+		if (recipesReadyAt != 0) {
+			t.waitUntil("previous recipe window expired", () -> System.nanoTime() - recipesReadyAt >= 0, 120);
+			recipesReadyAt = 0;
+		}
+		t.server().run("recipe give " + t.player().name() + " *");
+	}
+
 	private static int count(TestContext t, String item) {
 		int n = 0;
 		for (String s : t.player().inventory()) {
@@ -32,7 +46,6 @@ public final class AutoCraftTests extends EssentialsSuite {
 
 	@Test(name = "inventory_grid", tags = "inventory", timeoutTicks = 400)
 	public void inventoryGrid(TestContext t) {
-		t.server().run("recipe give " + t.player().name() + " *");
 		t.player().give(9, "oak_log", 16);
 		t.module(CRAFT).set("items", "clear").set("items", "add minecraft:oak_planks");
 		t.waitTicks(10);
@@ -55,7 +68,6 @@ public final class AutoCraftTests extends EssentialsSuite {
 	@Test(name = "many_batches", tags = "inventory", timeoutTicks = 400)
 	public void manyBatches(TestContext t) {
 		// Four stacks of logs: four batches, all in one go (1024 planks, sixteen stacks).
-		t.server().run("recipe give " + t.player().name() + " *");
 		for (int i = 9; i < 13; i++) t.player().give(i, "oak_log", 64);
 		t.module(CRAFT).set("items", "clear").set("items", "add minecraft:oak_planks");
 		t.waitTicks(10);
@@ -78,7 +90,6 @@ public final class AutoCraftTests extends EssentialsSuite {
 	@Test(name = "full_inventory", tags = "inventory", timeoutTicks = 400)
 	public void fullInventory(TestContext t) {
 		// 34 stacks of dirt and a stack of logs: room for 16 logs' planks (a stack) beside what's left, no more, nothing dropped.
-		t.server().run("recipe give " + t.player().name() + " *");
 		t.server().run("kill @e[type=item]");
 		for (int i = 0; i < 36; i++) if (i != 9) t.player().give(i, "dirt", 64);
 		t.server().run("item replace entity " + t.player().name() + " container.10 with air");
@@ -89,6 +100,7 @@ public final class AutoCraftTests extends EssentialsSuite {
 		t.module(CRAFT).enable();
 		t.waitTicks(40);
 		t.module(CRAFT).disable();
+		recipesReadyAt = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(4);
 		int planks = count(t, "oak_planks"), logs = count(t, "oak_log");
 		boolean dropped = t.server().passes("at " + t.player().name() + " if entity @e[type=item,distance=..10]");
 		String detail = String.format(Locale.ROOT, "%d planks, %d logs left, %s", planks, logs, dropped ? "items on the ground" : "nothing dropped");
@@ -99,7 +111,6 @@ public final class AutoCraftTests extends EssentialsSuite {
 	@Test(name = "drop", tags = "inventory", timeoutTicks = 400)
 	public void drop(TestContext t) {
 		// Drop: crafted and thrown out at once, nothing kept; the planks lie on the ground.
-		t.server().run("recipe give " + t.player().name() + " *");
 		t.server().run("kill @e[type=item]");
 		t.player().at(0.5, 0, 0.5, -90, 60);
 		t.player().give(9, "oak_log", 16);
@@ -125,7 +136,6 @@ public final class AutoCraftTests extends EssentialsSuite {
 	@Test(name = "chests_from_logs", tags = "inventory", timeoutTicks = 600)
 	public void chestsFromLogs(TestContext t) {
 		// Chests wanted, only logs to hand: planked on the way, all of it (16 logs, 64 planks, 8 chests), at the table.
-		t.server().run("recipe give " + t.player().name() + " *");
 		t.server().run("kill @e[type=item]");
 		t.arena().set(2, 0, 0, "crafting_table");
 		t.player().at(0.5, 0, 0.5, -90, 20);
@@ -152,7 +162,6 @@ public final class AutoCraftTests extends EssentialsSuite {
 	@Test(name = "golden_carrots", tags = "inventory", timeoutTicks = 600)
 	public void goldenCarrots(TestContext t) {
 		// Golden carrots from a gold block and five carrots: the block into ingots, five ingots into nuggets, no more.
-		t.server().run("recipe give " + t.player().name() + " *");
 		t.server().run("kill @e[type=item]");
 		t.arena().set(2, 0, 0, "crafting_table");
 		t.player().at(0.5, 0, 0.5, -90, 20);
@@ -179,7 +188,6 @@ public final class AutoCraftTests extends EssentialsSuite {
 
 	@Test(name = "table", tags = "inventory", timeoutTicks = 600)
 	public void table(TestContext t) {
-		t.server().run("recipe give " + t.player().name() + " *");
 		t.server().run("kill @e[type=item]");
 		t.arena().set(2, 0, 0, "crafting_table");
 		t.player().at(0.5, 0, 0.5, -90, 20);
@@ -216,7 +224,6 @@ public final class AutoCraftTests extends EssentialsSuite {
 	public void containers(TestContext t) {
 		// Ender chests from two inputs, obsidian in a chest and eyes in a barrel, into an output chest: 24 of them (192
 		// obsidian, 24 eyes), the inputs emptied, nothing kept or dropped.
-		t.server().run("recipe give " + t.player().name() + " *");
 		t.server().run("kill @e[type=item]");
 		var a = t.arena();
 		t.arena().set(2, 0, 0, "crafting_table");
@@ -259,7 +266,6 @@ public final class AutoCraftTests extends EssentialsSuite {
 
 	/** The containers test's setup: 192 obsidian in a chest and 24 eyes in a barrel as inputs, an empty chest as the output, Auto Craft set to make ender chests. */
 	private static void enderChestLine(TestContext t) {
-		t.server().run("recipe give " + t.player().name() + " *");
 		t.server().run("kill @e[type=item]");
 		var a = t.arena();
 		a.set(2, 0, 0, "crafting_table");
@@ -339,7 +345,6 @@ public final class AutoCraftTests extends EssentialsSuite {
 	public void containersRounds(TestContext t) {
 		// Only six slots free (the rest dirt): 96 ender chests (768 obsidian, 96 eyes) take a few rounds of fetching,
 		// crafting and putting away; the dirt stays.
-		t.server().run("recipe give " + t.player().name() + " *");
 		t.server().run("kill @e[type=item]");
 		var a = t.arena();
 		t.arena().set(2, 0, 0, "crafting_table");
@@ -382,7 +387,6 @@ public final class AutoCraftTests extends EssentialsSuite {
 		// The eyes in a shulker box that's swapped out once it's empty, as a shulker unloader does: gone for a moment, then
 		// a new box with 12 more. Both boxes' worth crafted (24 ender chests), soon after the new one is there, but nothing
 		// taken from the new box for its first 10 ticks: an unloader's comparator has to see it full, or it never swaps again.
-		t.server().run("recipe give " + t.player().name() + " *");
 		t.server().run("kill @e[type=item]");
 		var a = t.arena();
 		String box = a.x(2) + " " + a.y(0) + " " + a.z(-2);

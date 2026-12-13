@@ -178,7 +178,7 @@ public class Nametags extends Module {
 	}
 
 	@Override
-	protected void migrateSettings(int fromVersion, SavedSettings saved) {
+	protected void migrateValues(int fromVersion, SavedSettings saved) {
 		if (fromVersion > 1) return;
 		saved.map("General", "Background", v -> v.isJsonPrimitive() && v.getAsJsonPrimitive().isBoolean()
 			? new JsonPrimitive(v.getAsBoolean() ? "BOX" : "SHADOW") : v);

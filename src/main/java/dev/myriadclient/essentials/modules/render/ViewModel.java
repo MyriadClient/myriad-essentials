@@ -76,7 +76,7 @@ public class ViewModel extends Module {
 	}
 
 	@Override
-	protected void migrateSettings(int fromVersion, SavedSettings saved) {
+	protected void migrateValues(int fromVersion, SavedSettings saved) {
 		if (fromVersion == 1) {
 			for (String[] part : new String[][]{{"Hand Highlight", "Hand"}, {"Item Highlight", "Item"}}) {
 				saved.move(part[0], "Enabled", "Render", part[1]);

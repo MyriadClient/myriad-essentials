@@ -107,7 +107,7 @@ public class KillAura extends Module {
 	}
 
 	@Override
-	protected void migrateSettings(int fromVersion, SavedSettings saved) {
+	protected void migrateValues(int fromVersion, SavedSettings saved) {
 		if (fromVersion == 1) {
 			saved.move("General", "Render", "Render", "Show Target");
 			saved.move("General", "Color", "Render", "Color");

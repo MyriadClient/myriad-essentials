@@ -44,7 +44,7 @@ public class Replenish extends Module {
 	}
 
 	@Override
-	protected void migrateSettings(int fromVersion, SavedSettings saved) {
+	protected void migrateValues(int fromVersion, SavedSettings saved) {
 		if (fromVersion == 1) saved.rename("General", "Offhand", "Off Hand");
 	}
 

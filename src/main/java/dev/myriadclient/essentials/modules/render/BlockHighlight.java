@@ -42,7 +42,7 @@ public class BlockHighlight extends Module {
 	}
 
 	@Override
-	protected void migrateSettings(int fromVersion, SavedSettings saved) {
+	protected void migrateValues(int fromVersion, SavedSettings saved) {
 		if (fromVersion == 1) {
 			for (String s : new String[]{"Mode", "Color"}) saved.move("General", s, "Render", s);
 			saved.renameGroup("Box", "Render");

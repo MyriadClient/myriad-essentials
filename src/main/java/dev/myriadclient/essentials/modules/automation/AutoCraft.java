@@ -2,9 +2,6 @@ package dev.myriadclient.essentials.modules.automation;
 
 import dev.myriadclient.api.Myriad;
 import dev.myriadclient.api.job.ModuleJob;
-import dev.myriadclient.api.job.JobContext;
-import dev.myriadclient.api.job.Progress;
-import dev.myriadclient.api.job.Step;
 import dev.myriadclient.api.util.Ticks;
 import dev.myriadclient.api.module.Module;
 import dev.myriadclient.api.module.Tags;
@@ -139,60 +136,26 @@ public class AutoCraft extends Module {
 	private int lastCount;
 	private int wait, skipAge;
 	private boolean busy;
-	/** A fresh run per world. Keep the step owner until its last open container has closed. */
-	private final ModuleJob<Void> job = new ModuleJob<>(this,
-		Step.of("Crafting", CraftRun::new).named(() -> waitingFor != null ? waitingFor : "Crafting"), this::finished);
+	private final ModuleJob<Void> job = ModuleJob.loop(this, "Crafting", this::craftTick)
+		.status(() -> waitingFor)
+		.onStart(this::startWork)
+		.onPause(this::stopWork)
+		.onStop(this::stopWork)
+		.build();
+
 	private @Nullable Object jobOwner;
-	/** The job paused or ending: nothing more is opened. */
-	private boolean paused;
 
 	public AutoCraft() {
 		super(Tags.AUTOMATION, "Auto Craft", "Crafts items as many as you can, in your inventory or at a table in reach, from input containers into output ones.");
 	}
 
-	@Override
-	protected void onEnable() {
+	private void startWork() {
+		jobOwner = job.current();
 		waitingFor = null;
 		seen.clear();
 		skipped.clear();
 		lastItem = null;
 		wait = 0;
-	}
-
-	private void finished() {
-		stopWork();
-		jobOwner = null;
-	}
-
-	/** Its work, one tick at a time, as the job's step. */
-	private final class CraftRun implements Step.Run<Void> {
-		@Override
-		public void start(JobContext ctx) {
-			paused = false;
-			jobOwner = ctx.job();
-		}
-
-		@Override
-		public Progress<Void> tick(JobContext ctx) {
-			craftTick();
-			return Progress.running();
-		}
-
-		@Override
-		public void pause(JobContext ctx) {
-			paused = true;
-			stopWork();
-		}
-
-		@Override
-		public void resume(JobContext ctx) {
-			paused = false;
-		}
-
-		@Override
-		public @Nullable String status() {
-			return waitingFor;
-		}
 	}
 
 	/** Lets go of what it has open or under way (paused, cancelled, off). */
@@ -205,6 +168,7 @@ public class AutoCraft extends Module {
 		settling.clear();
 		waiting.forEach(Runnable::run);
 		arrivals.clear();
+		if (job.current() == null) jobOwner = null;
 	}
 
 	// ---- Recipes and plans --------------------------------------------------------------------------------------
@@ -221,10 +185,16 @@ public class AutoCraft extends Module {
 	/** Your recipe book's crafting recipes ({@code anySize}: three by three ones too). */
 	private List<RecipeDisplayEntry> recipes(boolean anySize) {
 		List<RecipeDisplayEntry> out = new ArrayList<>();
+		boolean translated = Myriad.antiCheat().isTranslated();
 		for (RecipeCollection c : mc.player.getRecipeBook().getCollections()) {
 			for (RecipeDisplayEntry r : c.getRecipes()) {
 				boolean crafting = r.display() instanceof ShapedCraftingRecipeDisplay || r.display() instanceof ShapelessCraftingRecipeDisplay;
-				if (crafting && r.craftingRequirements().isPresent() && !r.craftingRequirements().get().isEmpty() && (anySize || small(r))) out.add(r);
+				if (!crafting || !anySize && !small(r)) continue;
+				if (!r.craftingRequirements().orElse(List.of()).isEmpty()) out.add(r);
+				else if (translated && r.display() instanceof ShapelessCraftingRecipeDisplay s && s.ingredients().size() == 1) {
+					var restored = PlankRecipes.restore(r, result(r));
+					if (restored != null) out.add(restored);
+				}
 			}
 		}
 		return out;
@@ -388,7 +358,7 @@ public class AutoCraft extends Module {
 	 */
 	private CompletableFuture<Integer> withBox(BlockPos pos, String name, Function<Containers.View, CompletableFuture<Integer>> use) {
 		CompletableFuture<Integer> done = new CompletableFuture<>();
-		if (!isEnabled() || job.current() == null || paused) {
+		if (!job.active()) {
 			done.complete(0);
 			return done;
 		}
@@ -404,7 +374,7 @@ public class AutoCraft extends Module {
 			settling.put(pos, () -> withBox(pos, name, use).whenComplete((n, t) -> done.complete(n == null ? 0 : n)));
 			return done;
 		}
-		Myriad.containers().open(jobOwner, pos, OPEN_TICKS, Placement.Options.forServer()).whenComplete((v, t) -> {
+		job.openContainer(pos, OPEN_TICKS, Placement.Options.forServer(), (v, t) -> {
 			if (t != null || v == null || !isEnabled()) {
 				if (v != null) v.close();
 				String why = "Couldn't open an " + name + ": out of reach, or a shulker box with no room to open?";
@@ -420,7 +390,7 @@ public class AutoCraft extends Module {
 			} catch (RuntimeException e) {
 				used = CompletableFuture.failedFuture(e);
 			}
-			used.whenComplete((n, t2) -> done.complete(n == null ? 0 : n));
+			job.whenActive(used, (n, t2) -> done.complete(n == null ? 0 : n));
 		});
 		return done;
 	}
@@ -450,7 +420,7 @@ public class AutoCraft extends Module {
 		}
 		if (settling.isEmpty()) return;
 		for (BlockPos pos : List.copyOf(settling.keySet())) {
-			if ((!settled(pos) || yours()) && isEnabled() && job.current() != null && !paused) continue;
+			if ((!settled(pos) || yours()) && job.active()) continue;
 			settling.remove(pos).run();
 		}
 	}
@@ -465,12 +435,7 @@ public class AutoCraft extends Module {
 			chain = chain.thenCompose(n -> madeCount() == 0 ? CompletableFuture.completedFuture(n)
 				: withBox(pos, "output", v -> v.put(this::made, Containers.Transfer.all())).thenApply(m -> n + m));
 		}
-		chain.whenComplete((n, t) -> {
-			if (!isEnabled()) {
-				busy = false;
-				closeOurs();
-				return;
-			}
+		job.whenActive(chain, (n, t) -> {
 			// All put away: straight on to the inputs, the output's screen replaced by the first.
 			if (madeCount() == 0 && t == null && !links.inputs().isEmpty()) {
 				stock();
@@ -554,12 +519,7 @@ public class AutoCraft extends Module {
 				}).thenApply(k -> n + k);
 			});
 		}
-		chain.whenComplete((n, t) -> {
-			if (!isEnabled()) {
-				busy = false;
-				closeOurs();
-				return;
-			}
+		job.whenActive(chain, (n, t) -> {
 			if (t != null || n == null || n <= 0) {
 				busy = false;
 				closeOurs();
@@ -590,7 +550,7 @@ public class AutoCraft extends Module {
 					if (st.is(item)) whole += st.getCount();
 				}
 				if (whole == 0) return CompletableFuture.completedFuture(m);
-				return v.take(st -> st.is(item), Containers.Transfer.upTo(whole)).thenApply(k -> {
+				return job.scoped(v.take(st -> st.is(item), Containers.Transfer.upTo(whole))).thenApply(k -> {
 					need.put(item, amount - k);
 					return m + k;
 				});
@@ -739,7 +699,7 @@ public class AutoCraft extends Module {
 			return;
 		}
 		busy = true;
-		openTable(at).whenComplete((ok, t) -> {
+		job.whenActive(openTable(at), (ok, t) -> {
 			busy = false;
 			if (t != null || !ok) wait = RETRY_TICKS;
 		});
@@ -754,7 +714,7 @@ public class AutoCraft extends Module {
 		BlockPos at = yours() ? null : tableInReach();
 		CraftPlanner.Plan small = grid.get() ? plan(false) : null;
 		if (at != null && (small == null || !fitsGrid(small)) && plan(true) != null) {
-			openTable(at).whenComplete((ok, t) -> {
+			job.whenActive(openTable(at), (ok, t) -> {
 				busy = false;
 				if (t != null || !ok) {
 					closeOurs();
@@ -770,7 +730,7 @@ public class AutoCraft extends Module {
 	/** Opens the table at {@code pos} without its screen and crafts what it can; completes once it's closed. */
 	private CompletableFuture<Boolean> openTable(BlockPos pos) {
 		CompletableFuture<Boolean> done = new CompletableFuture<>();
-		Myriad.containers().open(jobOwner, pos, OPEN_TICKS, Placement.Options.forServer()).whenComplete((view, t) -> {
+		job.openContainer(pos, OPEN_TICKS, Placement.Options.forServer(), (view, t) -> {
 			if (t != null || !isEnabled() || !(view.handler() instanceof CraftingMenu)) {
 				if (view != null) view.close();
 				done.complete(false);

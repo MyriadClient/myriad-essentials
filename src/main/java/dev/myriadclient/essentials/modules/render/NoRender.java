@@ -86,7 +86,7 @@ public class NoRender extends Module {
 	}
 
 	@Override
-	protected void migrateSettings(int fromVersion, SavedSettings saved) {
+	protected void migrateValues(int fromVersion, SavedSettings saved) {
 		if (fromVersion > 1) return;
 		saved.map("HUD", "Boss Bar", v -> v.isJsonPrimitive() && v.getAsJsonPrimitive().isBoolean()
 			? new JsonPrimitive(v.getAsBoolean() ? "HIDE" : "SHOW") : v);

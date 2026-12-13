@@ -234,7 +234,7 @@ public class AutoDisconnect extends Module {
 	}
 
 	@Override
-	protected void migrateSettings(int fromVersion, SavedSettings saved) {
+	protected void migrateValues(int fromVersion, SavedSettings saved) {
 		if (fromVersion == 1) {
 			// Only "off" is saved (on was the default), and staying on means waiting for the reason to clear.
 			saved.get("General", "Auto Disable").ifPresent(v -> {

@@ -177,7 +177,7 @@ public class VillagerRoller extends Module {
 	}
 
 	@Override
-	protected void migrateSettings(int fromVersion, SavedSettings saved) {
+	protected void migrateValues(int fromVersion, SavedSettings saved) {
 		if (fromVersion < 2) saved.move("General", "Lock Trade", "Other", "Lock Trade");
 	}
 

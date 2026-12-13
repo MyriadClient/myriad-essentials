@@ -7,6 +7,9 @@ release says which core it needs (`myriad_version` in `gradle.properties`, the `
 
 ### Addon integration
 
+- Auto Craft, Auto Rename and Auto Trader discard stale job callbacks after a pause or world change.
+- Auto Craft can use one-log plank recipes when an older protocol omits the ingredient tag.
+- Shared settings now use the same data migrations as local profiles where applicable.
 - Uses Myriad 2.20.0 for per-world automation jobs, conditional render listeners and build lookups.
 - Auto Trader and Villager Roller record incoming offers on the render thread.
 
