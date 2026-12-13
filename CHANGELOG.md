@@ -3,7 +3,9 @@
 Myriad Essentials is versioned on its own, apart from [Myriad](https://github.com/MyriadClient/myriad-core) core. Each
 release says which core it needs (`myriad_version` in `gradle.properties`, the `depends` in `fabric.mod.json`).
 
-## Unreleased
+## 2.13.0
+
+Needs Myriad 2.20.0, for Minecraft 26.3.
 
 ### Addon integration
 
@@ -12,6 +14,16 @@ release says which core it needs (`myriad_version` in `gradle.properties`, the `
 - Shared settings now use the same data migrations as local profiles where applicable.
 - Uses Myriad 2.20.0 for per-world automation jobs, conditional render listeners and build lookups.
 - Auto Trader and Villager Roller record incoming offers on the render thread.
+
+### Building and testing
+
+- Printer uses Core 2.20.0 for faster placement and scaffolding support across runs, platforms and towers.
+- The Grim test suite covers scaffolding placement. The Folia toolkit runs a separate local test server.
+
+### Removed
+
+- **Rocket Boost** is gone: Grim no longer lets its push through, so it only got you set back. Rockets fly vanilla's
+  way again; Elytra Tweaks' No Durability still works with them.
 
 ## 2.12.1
 
