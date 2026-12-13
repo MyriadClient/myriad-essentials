@@ -54,7 +54,6 @@ import dev.myriadclient.essentials.modules.movement.NoSlow;
 import dev.myriadclient.essentials.modules.movement.RotationLock;
 import dev.myriadclient.essentials.modules.movement.elytra.ElytraFly;
 import dev.myriadclient.essentials.modules.movement.elytra.ElytraTweaks;
-import dev.myriadclient.essentials.modules.movement.elytra.RocketBoost;
 import dev.myriadclient.essentials.modules.player.AutoReconnect;
 import dev.myriadclient.essentials.modules.player.InventoryTweaks;
 import dev.myriadclient.essentials.modules.player.MiddleClick;
@@ -131,7 +130,7 @@ public final class Essentials implements MyriadAddon {
 		// Registration sets the menu order. Core stages cross-module toggles until all settings are loaded.
 		ctx.registerModules(movement, elytraTweaks, rotationLock);
 		ctx.registerModules(combat, new KillAura(), new Offhand(), new AutoArmor(), new Velocity(), new AutoDisconnect());
-		ctx.registerModules(movement, elytraFly, new RocketBoost(), new InventoryMove(), new NoSlow());
+		ctx.registerModules(movement, elytraFly, new InventoryMove(), new NoSlow());
 		ctx.registerModules(world, new Scaffold(), new PlacementTweaks(), new PacketMine(), new Nuker(), new Reach(), new WallInteract(), new HighwayBuilder());
 		ctx.registerModules(player, new InventoryTweaks(), new Replenish(), new MiddleClick(), new AutoReconnect(), new ServerSpoof());
 		ctx.registerModules(render, new EntityESP(), new Tracers(), new Nametags(), new StorageESP(), new BlockESP(), new BlockHighlight(), new FullBright(),

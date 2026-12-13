@@ -1,0 +1,24 @@
+name: ClockWatch
+version: '1.0'
+main: dev.myriadclient.foliatest.ClockWatch
+api-version: '1.21.4'
+folia-supported: true
+description: Folia test tools - block power timing against region clocks, region info, entity id counter
+commands:
+  clockwatch:
+    description: Watch the block you look at (/clockwatch <name>), or list | remove <name> | clear | chat on|off
+    usage: /clockwatch <name> | list | remove <name> | clear | chat on|off
+    permission: clockwatch.use
+  regiontime:
+    description: The region you're in and its clocks
+    permission: clockwatch.use
+  eid:
+    description: The server-wide entity id counter
+    permission: clockwatch.use
+  eidbump:
+    description: Skip n entity ids
+    usage: /eidbump <n>
+    permission: clockwatch.use
+permissions:
+  clockwatch.use:
+    default: op

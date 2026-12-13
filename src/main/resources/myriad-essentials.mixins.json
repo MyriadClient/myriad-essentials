@@ -23,7 +23,6 @@
 		"EntityMixin",
 		"EntityRenderDispatcherMixin",
 		"ExperienceBarMixin",
-		"FireworkRocketEntityAccessor",
 		"FirstPersonHandsAndItemsMixin",
 		"FirstPersonHandsAndItemsRendererMixin",
 		"FogRendererMixin",

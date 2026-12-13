@@ -106,9 +106,8 @@ public abstract class GlideMode extends ElytraMode implements Elytra.Pilot {
 	// ---- tick -----------------------------------------------------------------------------------------------------
 
 	/**
-	 * Before any of this tick's actions (a restart sends held ping answers, which must come first: Grim's Post), and
-	 * before Rocket Boost, so the flight rotation is asked for before it fixes this tick's rotation; No Durability runs at
-	 * its end.
+	 * Before any of this tick's actions (a restart sends held ping answers, which must come first: Grim's Post); No
+	 * Durability runs at its end.
 	 */
 	@Subscribe(priority = Priority.BEFORE_ACTIONS + 10)
 	private void onTick(TickEvent.Pre e) {

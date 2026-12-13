@@ -545,7 +545,7 @@ def printer_pass(keys, rotate, air, stand=None, lenient=False, hotbar=PRINT_HOTB
         *(f"item replace entity {P} inventory.{k} with {it} 16" for k, it in enumerate(PRINT_ITEMS) if it not in omit), *setup,
         f"tp {P} {x0 + start[0]} {y} {z + start[1]} -90 20", f"effect give {P} saturation 1 20 true")
     settle(x0 + start[0], y, z + start[1])
-    client(f".printscene {x0} {y} {z + PRINT_DZ} {x0 + n - 1} {y} {z + PRINT_DZ} 0 0 {-PRINT_DZ}", f".set printer rotate {str(rotate).lower()}",
+    client(f".printscene {x0} {y} {z + PRINT_DZ} {x0 + n - 1} {y} {z + PRINT_DZ} 0 0 {-PRINT_DZ}", f".set printer rotate {'on' if rotate else 'off'}",
         f".set printer air_place {str(air).lower()}", ".set printer click_settings true", ".set printer break_wrong_blocks false",
         ".set printer order bottom_up", ".set printer skip clear", ".set printer walk_to_blocks false", ".set printer restock false", *settings, "wait 5")
     if lenient:
@@ -639,6 +639,121 @@ def t_printer_full_hotbar_2b2t():
     return printer_pass("forward", rotate=False, air=True, lenient=True, hotbar=dict(enumerate(FULL_HOTBAR)))
 
 
+# Scaffolding as players build it: a run hung 6 out over nothing from one rooted block, two rows beside it (a
+# platform), and a tower 6 high. The Printer stands behind the edge: the run's far end is out of reach, and goes in by
+# a click on the top of the run in reach (the server measures reach to the block clicked); the tower goes up by clicks
+# on its side lower down.
+SCAF_X, SCAF_Y, SCAF_Z, SCAF_DZ = 8200, 100, 0, 8
+
+
+def scaffolding_scene():
+    """(dx, dy, dz, distance, bottom) of every scaffolding, from the root at (0, 0, 0) on the edge of the floor."""
+    run = [(i, 0, 0, i, i > 0) for i in range(0, 7)]
+    platform = [(i, 0, side, i + 1, True) for i in range(1, 4) for side in (-1, 1)]
+    tower = [(-4, j, 0, 0, False) for j in range(0, 6)]
+    return tower + run + platform
+
+
+def printer_scaffolding(rotate, air, lenient):
+    if not has_litematica(): return True, "skipped: Litematica isn't in the dev client (start it with -Plitematica)"
+    x0, y, z = SCAF_X, SCAF_Y, SCAF_Z
+    zr = z + SCAF_DZ
+    scene = scaffolding_scene()
+    client(*FRESH, ".printscene clear", "wait 5")
+    forceload_area(x0 - 16, z - 8, x0 + 16, zr + 8)
+    cmd(f"fill {x0 - 12} {y - 1} {z - 4} {x0} {y - 1} {zr + 4} stone", f"fill {x0 + 1} {y - 6} {z - 4} {x0 + 12} {y - 1} {zr + 4} air",
+        f"fill {x0 - 12} {y} {z - 4} {x0 + 12} {y + 8} {zr + 4} air",
+        # The reference, its supports first, each with the distance it ends up with, so none falls while it settles.
+        *(f"setblock {x0 + dx} {y + dy} {zr + dz} scaffolding[distance={d},bottom={str(b).lower()}]" for dx, dy, dz, d, b in scene),
+        f"gamemode survival {P}", f"clear {P}", f"effect clear {P}", f"kill @e[type=item,x={x0},y={y},z={z},distance=..40]",
+        f"item replace entity {P} weapon.offhand with totem_of_undying",
+        *(f"item replace entity {P} hotbar.{i} with {t}" for i, t in PRINT_HOTBAR.items()), f"item replace entity {P} inventory.0 with scaffolding 64",
+        f"tp {P} {x0 - 1.5} {y} {z + 0.5} -90 20", f"effect give {P} saturation 1 20 true")
+    settle(x0 - 1.5, y, z + 0.5)
+    client(f".printscene {x0 - 4} {y} {zr - 1} {x0 + 6} {y + 5} {zr + 1} 0 0 {-SCAF_DZ}", f".set printer rotate {'on' if rotate else 'off'}",
+        f".set printer air_place {str(air).lower()}", ".set printer break_wrong_blocks false", ".set printer order bottom_up",
+        ".set printer skip clear", ".set printer walk_to_blocks false", ".set printer restock false", "wait 5")
+    if lenient: cmd(f"deop {P}", "grim reload")
+    mark()
+    log = [".packets log on"] if os.environ.get("PRINT_LOG") else []
+    client(*log, ".toggle printer on", "wait 300", ".toggle printer off", *([".packets log off"] if log else []), "wait 40", ".printscene clear", timeout=60)
+    # The pass's own flags: the rejoin below brings flags of its own (Grim's first position after a login).
+    flagged = [f for f in flags() if f not in FLAGS_2B2T]
+    if lenient:
+        cmd(f"op {P}", "grim reload", f"kick {P} fresh Grim session")
+        time.sleep(4.5)
+        if not rejoin(): return False, "couldn't rejoin after the pass"
+        mark()
+    missing = [(dx, dy, dz) for dx, dy, dz, _, _ in scene if not passed(f"if block {x0 + dx} {y + dy} {z + dz} scaffolding")]
+    off = [(dx, dy, dz) for dx, dy, dz, _, _ in scene if (dx, dy, dz) not in missing
+           and not passed(f"if blocks {x0 + dx} {y + dy} {zr + dz} {x0 + dx} {y + dy} {zr + dz} {x0 + dx} {y + dy} {z + dz} all")]
+    # The whole box the same as the reference: nothing placed where the scene has none (a run carried on the wrong way).
+    same = passed(f"if blocks {x0 - 6} {y - 2} {zr - 3} {x0 + 9} {y + 7} {zr + 3} {x0 - 6} {y - 2} {z - 3} all")
+    ok = not missing and not off and same and not flagged
+    return ok, (f"{len(scene) - len(missing)}/{len(scene)} placed" + (f", missing {missing[:6]}" if missing else "")
+                + (f", {len(off)} differ: {off[:6]}" if off else "") + ("" if same else ", something else differs in the box")
+                + (f", flagged {', '.join(flagged)} while printing" if flagged else ""))
+
+
+# A 7x7 platform hung from one support in the middle (its corners 6 out, as far as scaffolding holds), built standing on
+# that support: every other block goes out over nothing, the far ones by clicks on the tops of nearer ones.
+PLAT_X, PLAT_Y, PLAT_Z, PLAT_DZ = 8300, 100, 0, 12
+
+
+def printer_scaffolding_platform(rotate, air, lenient):
+    if not has_litematica(): return True, "skipped: Litematica isn't in the dev client (start it with -Plitematica)"
+    x0, y, z = PLAT_X, PLAT_Y, PLAT_Z
+    zr = z + PLAT_DZ
+    cells = [(dx, dz) for dx in range(-3, 4) for dz in range(-3, 4)]
+    client(*FRESH, ".printscene clear", "wait 5")
+    forceload_area(x0 - 16, z - 8, x0 + 16, zr + 8)
+    cmd(f"fill {x0 - 8} {y - 8} {z - 6} {x0 + 8} {y + 6} {zr + 6} air",
+        # Both copies stand on one stone pillar; the copy to build has only its middle block.
+        *(f"fill {x0} {y - 8} {zz} {x0} {y - 1} {zz} stone" for zz in (z, zr)), f"setblock {x0} {y} {z} scaffolding[distance=0,bottom=false]",
+        *(f"setblock {x0 + dx} {y} {zr + dz} scaffolding[distance={abs(dx) + abs(dz)},bottom={str(dx != 0 or dz != 0).lower()}]"
+          for dx, dz in sorted(cells, key=lambda c: abs(c[0]) + abs(c[1]))),
+        f"gamemode survival {P}", f"clear {P}", f"effect clear {P}", f"kill @e[type=item,x={x0},y={y},z={z},distance=..40]",
+        f"item replace entity {P} weapon.offhand with totem_of_undying",
+        *(f"item replace entity {P} hotbar.{i} with {t}" for i, t in PRINT_HOTBAR.items()), f"item replace entity {P} inventory.0 with scaffolding 64",
+        f"tp {P} {x0 + 0.5} {y + 1} {z + 0.5} -90 40", f"effect give {P} saturation 1 20 true")
+    settle(x0 + 0.5, y + 1, z + 0.5)
+    client(f".printscene {x0 - 3} {y} {zr - 3} {x0 + 3} {y} {zr + 3} 0 0 {-PLAT_DZ}", f".set printer rotate {'on' if rotate else 'off'}",
+        f".set printer air_place {str(air).lower()}", ".set printer break_wrong_blocks false", ".set printer order bottom_up",
+        ".set printer skip clear", ".set printer walk_to_blocks false", ".set printer restock false", "wait 5")
+    if lenient: cmd(f"deop {P}", "grim reload")
+    mark()
+    log = [".packets log on"] if os.environ.get("PRINT_LOG") else []
+    client(*log, ".toggle printer on", "wait 300", ".toggle printer off", *([".packets log off"] if log else []), "wait 40", ".printscene clear", timeout=60)
+    # The pass's own flags: the rejoin below brings flags of its own (Grim's first position after a login).
+    flagged = [f for f in flags() if f not in FLAGS_2B2T]
+    if lenient:
+        cmd(f"op {P}", "grim reload", f"kick {P} fresh Grim session")
+        time.sleep(4.5)
+        if not rejoin(): return False, "couldn't rejoin after the pass"
+        mark()
+    missing = [(dx, dz) for dx, dz in cells if not passed(f"if block {x0 + dx} {y} {z + dz} scaffolding")]
+    same = passed(f"if blocks {x0 - 5} {y - 2} {zr - 5} {x0 + 5} {y + 3} {zr + 5} {x0 - 5} {y - 2} {z - 5} all")
+    ok = not missing and same and not flagged
+    return ok, (f"{len(cells) - len(missing)}/{len(cells)} placed" + (f", missing {missing[:8]}" if missing else "")
+                + ("" if same else ", the platform differs from the reference") + (f", flagged {', '.join(flagged)} while printing" if flagged else ""))
+
+
+def t_printer_scaffolding_platform():
+    return printer_scaffolding_platform(rotate=True, air=False, lenient=False)
+
+
+def t_printer_scaffolding_platform_2b2t():
+    return printer_scaffolding_platform(rotate=False, air=True, lenient=True)
+
+
+def t_printer_scaffolding():
+    return printer_scaffolding(rotate=True, air=False, lenient=False)
+
+
+def t_printer_scaffolding_2b2t():
+    return printer_scaffolding(rotate=False, air=True, lenient=True)
+
+
 def portal_pass(air):
     """Portal Builder from Enable with the obsidian and the flint and steel only in the inventory and the hotbar full."""
     if DIM: return True, "skipped: nether portals don't light in this worker's world (the first worker runs it)"
@@ -652,7 +767,7 @@ def portal_pass(air):
         f"item replace entity {P} inventory.10 with obsidian 16", f"item replace entity {P} inventory.11 with flint_and_steel",
         f"tp {P} {x0 + 0.5} {y} {z + 0.5} -90 30")
     settle(x0 + 0.5, y, z + 0.5)
-    client(".set auto_portal trigger enable", ".set auto_portal rotate false", f".set auto_portal corners {str(not air).lower()}",
+    client(".set auto_portal trigger enable", ".set auto_portal rotate off", f".set auto_portal corners {str(not air).lower()}",
         f".set auto_portal air_place {str(air).lower()}", ".set auto_portal light true", "wait 5")
     cmd(f"deop {P}", "grim reload")
     mark()
@@ -2456,6 +2571,10 @@ TESTS = [
     ("printer sprinting 2b2t", t_printer_sprinting_2b2t),
     ("printer jumping 2b2t", t_printer_jumping_2b2t),
     ("printer full hotbar 2b2t", t_printer_full_hotbar_2b2t),
+    ("printer scaffolding", t_printer_scaffolding),
+    ("printer scaffolding 2b2t", t_printer_scaffolding_2b2t),
+    ("printer scaffolding platform", t_printer_scaffolding_platform),
+    ("printer scaffolding platform 2b2t", t_printer_scaffolding_platform_2b2t),
     ("auto_portal full hotbar", t_auto_portal_full_hotbar),
     ("auto_portal air place", t_auto_portal_air_place),
     ("auto_sort", t_auto_sort),

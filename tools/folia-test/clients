@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Starts named dev clients joined to the Folia test server.
+
+  ./clients FoliaA FoliaB      starts both (each from players/<name>), joins them and ops them
+  ./clients stop               stops the clients started from players/ (never grim-test's, nor any other Minecraft)
+
+They run Essentials' current build from Loom's launch files, as grim-test's extra clients do (start Essentials'
+runClient once after changing dependencies). On first use each gets a copy of run's options, config, mods and Myriad
+profile, and joins as 1.20.4 through ViaFabricPlus like most 2b2t players (edit its config/viafabricplus/settings.json
+for another version). Drive one with grim-test's client script:
+  ../grim-test/client --run tools/folia-test/players/FoliaA "/tps"
+"""
+import json, os, re, shutil, signal, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
+ARGFILE = os.path.join(ROOT, "build", "loom-cache", "argFiles", "runClient")
+LAUNCH_CFG = os.path.join(ROOT, ".gradle", "loom-cache", "launch.cfg")
+CONSOLE = os.path.join(HERE, "server", "console.log")
+CLIENTS = os.path.join(HERE, "players")
+COPIED = ["options.txt", "config", "mods", "myriad"]
+
+
+def env():
+    vals = {}
+    for line in open(os.path.join(HERE, "versions.env")):
+        if "=" in line and not line.lstrip().startswith("#"):
+            k, v = line.strip().split("=", 1)
+            vals[k] = v
+    return vals
+
+
+def pids(run):
+    """The client running from `run`, by its working directory."""
+    out = []
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit(): continue
+        try:
+            if os.readlink(f"/proc/{pid}/cwd") == run and "devlaunchinjector" in open(f"/proc/{pid}/cmdline").read():
+                out.append(int(pid))
+        except OSError:
+            pass
+    return out
+
+
+def stop():
+    if not os.path.isdir(CLIENTS): return
+    for name in sorted(os.listdir(CLIENTS)):
+        for pid in pids(os.path.join(CLIENTS, name)):
+            os.kill(pid, signal.SIGTERM)
+            print(f"stopped {name} ({pid})")
+
+
+def start(name, port):
+    run = os.path.join(CLIENTS, name)
+    if pids(run):
+        print(f"{name}: already running")
+        return None
+    first = os.path.join(ROOT, "run")
+    os.makedirs(run, exist_ok=True)
+    for item in COPIED:
+        src, dst = os.path.join(first, item), os.path.join(run, item)
+        if os.path.exists(src) and not os.path.exists(dst):
+            (shutil.copytree if os.path.isdir(src) else shutil.copy2)(src, dst)
+    via = os.path.join(run, "config", "viafabricplus", "settings.json")
+    if os.path.exists(via) and not os.path.exists(os.path.join(run, ".via-set")):
+        settings = json.load(open(via))
+        settings["selected_protocol_version"] = "1.20.4"
+        json.dump(settings, open(via, "w"), indent=2)
+        open(os.path.join(run, ".via-set"), "w").close()
+    # Chat shown: the server ignores commands from a player with chat hidden (run's options may have it hidden).
+    options = os.path.join(run, "options.txt")
+    if os.path.exists(options):
+        lines = open(options).read().splitlines()
+        open(options, "w").write("\n".join("chatVisibility:0" if l.startswith("chatVisibility:") else l for l in lines) + "\n")
+    args =[shutil.which("java"), f"-Dfabric.dli.config={LAUNCH_CFG}", "-Dfabric.dli.env=client",
+            "-Dfabric.dli.main=net.fabricmc.loader.impl.launch.knot.KnotClient",
+            "-Dmyriad.devConsole=myriad-dev-inbox", "-Dmyriad.openUi=false", "-Dmyriad.auditMixins=false", "-Dmyriad.dev=true",
+            "-Dmyriad.noInputRuleHosts=localhost,127.0.0.1", f"@{ARGFILE}",
+            "-XX:StackShadowPages=32", "--sun-misc-unsafe-memory-access=allow", "--enable-native-access=ALL-UNNAMED", "-Dfile.encoding=UTF-8",
+            "net.fabricmc.devlaunchinjector.Main", "--quickPlayMultiplayer", f"127.0.0.1:{port}", "--username", name]
+    log = open(os.path.join(run, "launch.log"), "w")
+    subprocess.Popen(args, cwd=run, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    subprocess.run([os.path.join(HERE, "cmd"), f"op {name}"], capture_output=True)
+    print(f"{name}: starting from players/{name}")
+    return name
+
+
+def main():
+    args = sys.argv[1:]
+    if args[:1] == ["stop"]:
+        stop()
+        return
+    if not args:
+        print(__doc__.strip())
+        sys.exit(2)
+    if any(not re.fullmatch(r"[A-Za-z0-9_]{1,16}", name) for name in args):
+        sys.exit("Use Minecraft player names of up to 16 letters, digits or underscores")
+    if not os.path.exists(ARGFILE):
+        sys.exit("start Essentials' client once with ./gradlew runClient: these use the launch files it writes")
+    port = env()["PORT"]
+    since = os.path.getsize(CONSOLE) if os.path.exists(CONSOLE) else 0
+    names = [n for n in (start(a, port) for a in args) if n]
+    deadline = time.time() + 180
+    while names and time.time() < deadline:
+        with open(CONSOLE, errors="replace") as f:
+            f.seek(since)
+            text = f.read()
+        names = [n for n in names if f"{n} joined the game" not in text]
+        time.sleep(1)
+    if names: sys.exit(f"not joined yet: {', '.join(names)} (see players/<name>/launch.log)")
+    print("all in game")
+
+
+if __name__ == "__main__":
+    main()
